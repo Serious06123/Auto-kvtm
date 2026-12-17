@@ -14,11 +14,17 @@ const ROI_OPTIONS = [
     { value: '34', label: 'Nửa dưới (34)' },
     { value: 'caytrong', label: 'Vùng cây trồng' },
     { value: 'thuhoach', label: 'Vùng giỏ thu hoạch' },
+    { value: 'sanxuat', label: 'Vùng máy sản xuất' },
     { value: 'quayhang', label: 'Vùng quầy hàng' },
     { value: 'bando', label: 'Vùng bán đồ' },
     { value: 'batbo', label: 'Vùng bắt bọ' },
+    { value: 'moruong', label: 'Vùng mở rương' },
+    { value: 'xuongday', label: 'Vùng nút Xuống đáy' },
+    { value: 'chuhefree', label: 'Vùng vòng quay chú hề (tầng trệt)' },
+    { value: 'chuhequay', label: 'Vùng nút Quay chú hề' },
     { value: 'giaohangcu', label: 'Vùng giao hàng cú' },
     { value: 'kimcuongcu', label: 'Vùng nút giao cú' },
+    { value: 'fullkho', label: 'Vùng báo đầy kho' },
 ]
 
 const { Option } = Select
@@ -690,6 +696,11 @@ const UploadImage = () => {
                                         <div style={{ fontSize: 12, background: '#f5f5f5', padding: 8, borderRadius: 4 }}>
                                             <div>Best Score: <strong>{testResult.bestScore}</strong> / Ngưỡng: {testResult.threshold}</div>
                                             <div>Số vị trí khớp: <strong>{testResult.matches?.length || 0}</strong></div>
+                                            {testResult.resolution && (
+                                                <div style={{ color: '#666' }}>
+                                                    Màn hình: {testResult.resolution} (scale {testResult.renderScale}×, khớp tại {testResult.usedScale}×)
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </Space>

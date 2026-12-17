@@ -133,10 +133,12 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
           : funcParams.option === 'events'
             ? (keyRef.includes('-') ? `EventKeys['${keyRef}']` : `EventKeys.${keyRef}`)
             : (keyRef.includes('-') ? `ProductKeys['${keyRef}']` : `ProductKeys.${keyRef}`)
-      const extraAdvert = funcParams.advertise === false ? ', false' : (funcParams.sellFullQty ? ', true' : '')
-      const loopParam = funcParams.sellFullQty ? ', false' : ''
+      const hasMaxPrice = funcParams.maxPrice === true
+      const extraAdvert = funcParams.advertise === false ? ', false' : (funcParams.sellFullQty || hasMaxPrice ? ', true' : '')
+      const loopParam = funcParams.sellFullQty ? ', false' : (hasMaxPrice ? ', true' : '')
+      const maxPriceParam = hasMaxPrice ? ', { maxPrice: true }' : ''
       const valStr = funcParams.option === 'events' ? 'quantity' : (funcParams.value || 20)
-      snippet += `, SellItemOptions.${funcParams.option || 'goods'}, [{ key: ${productRef}, value: ${valStr} }], mutex, mutex2, removeItems${extraAdvert}${loopParam}`
+      snippet += `, SellItemOptions.${funcParams.option || 'goods'}, [{ key: ${productRef}, value: ${valStr} }], mutex, mutex2, removeItems${extraAdvert}${loopParam}${maxPriceParam}`
     } else if (selectedFunc === 'findbugonfloor') {
       const bugs = funcParams.bugs || [{ bugKey: 'ong', value: 5 }]
       const bugsArr = bugs.map(b => `{ key: BugKeys.${b.bugKey}, value: ${b.value} }`).join(', ')
@@ -303,6 +305,15 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
                     </label>
                   )
                 })()}
+                {(() => {
+                  const checked = funcParams.maxPrice === true
+                  return (
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <input type="checkbox" checked={checked} onChange={(e) => setFuncParams({ ...funcParams, maxPrice: e.target.checked })} />
+                      <span>Tăng max giá bán (đè giữ + giá bán)</span>
+                    </label>
+                  )
+                })()}
               </Space>
             </Form.Item>
           </Col>
@@ -439,6 +450,7 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
                         setFuncParams((prev) => ({
                           ...prev,
                           advertise: true,
+                          maxPrice: false,
                           option: prev?.option || 'goods',
                           itemKey: prev?.itemKey || (prev?.option === 'tree' ? 'dua' : 'traHoaHong'),
                           value: prev?.value || 20,

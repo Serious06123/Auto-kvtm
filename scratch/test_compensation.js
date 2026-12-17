@@ -665,7 +665,7 @@ async function runTests() {
             const eventDriver = {
                 ...mockSellDriver,
                 tap: async (x, y) => {
-                    if (Math.abs(x - 66.25) < 0.2 && Math.abs(y - 83.7) < 0.2) {
+                    if ((Math.abs(x - 66.25) < 0.2 && Math.abs(y - 83.7) < 0.2) || (Math.abs(x - 64.3) < 0.2 && Math.abs(y - 85.5) < 0.2)) {
                         eventReopens++
                         if (eventReopens >= 2) eventSlotOpen = true
                     }
@@ -890,7 +890,7 @@ async function runTests() {
             deviceId: 'test-ads',
             tap: async (x, y) => {
                 if (Math.abs(x - 12.3) < 0.1 && Math.abs(y - 45.6) < 0.1) adsClicked++
-                if (Math.abs(x - 66.25) < 0.2 && Math.abs(y - 83.7) < 0.2) {
+                if ((Math.abs(x - 66.25) < 0.2 && Math.abs(y - 83.7) < 0.2) || (Math.abs(x - 64.3) < 0.2 && Math.abs(y - 85.5) < 0.2)) {
                     adsReopens++
                     if (adsReopens >= 2) adsSlotOpen = true
                 }
@@ -1441,7 +1441,7 @@ async function runTests() {
         await core.goDown(scrollDriver, 1)
         scrollDriver.currentFloor = 0
         await core.goDownLast(scrollDriver)
-        assert(scrollSwipeArgs.length > 0 && scrollSwipeArgs.every((arg) => arg.speed === undefined), `Expected goUp/goDown/goDownLast swipes to omit speed (fixed unscaled), got ${JSON.stringify(scrollSwipeArgs)}`)
+        assert(scrollSwipeArgs.length >= 5 && scrollSwipeArgs.every((arg) => arg.speed === undefined), `Expected goUp/goDown/goDownLast swipes to omit speed (fixed unscaled), got ${JSON.stringify(scrollSwipeArgs)}`)
         assert(scrollPausedMs.includes(100), `Expected fixed 0.1s = 100ms in goUp/goDown/goDownLast, got ${JSON.stringify(scrollPausedMs)}`)
         assert(scrollPausedMs.includes(300), `Expected fixed 0.3s = 300ms in goUp/goDown/goDownLast, got ${JSON.stringify(scrollPausedMs)}`)
         assert(scrollPausedMs.includes(600), `Expected fixed 0.6s = 600ms in goDownLast, got ${JSON.stringify(scrollPausedMs)}`)

@@ -19,8 +19,9 @@ const params = [
     { key: 'global.dynamicSleepCompensation', group: 'global', label: 'Tự động bù trừ thời gian nghỉ', type: 'boolean', default: true, description: 'Tự động trừ thời gian thao tác vuốt bị chậm so với 1x vào các lệnh nghỉ sleep để giữ tổng thời gian hoàn thành công việc không bị kéo dài khi chọn tốc độ chậm hơn 1x.' },
 
     // ===== Di chuyển tầng =====
-    { key: 'scroll.upDistance', group: 'scroll', label: 'Độ dài vuốt khi lên tầng', default: 10, min: 2, max: 40, step: 0.5, unit: '%', description: 'Khoảng cách vuốt (theo % chiều cao màn hình) để lên 1 tầng.' },
-    { key: 'scroll.downDistance', group: 'scroll', label: 'Độ dài vuốt khi xuống tầng', default: 10, min: 2, max: 40, step: 0.5, unit: '%', description: 'Khoảng cách vuốt để xuống 1 tầng.' },
+    { key: 'scroll.upDistance', group: 'scroll', label: 'Độ dài vuốt khi lên tầng', default: 10, min: 2, max: 40, step: 0.5, unit: '%', description: 'Khoảng cách vuốt từng tầng một (theo % chiều cao màn hình) để lên 1 tầng.' },
+    { key: 'scroll.downDistance', group: 'scroll', label: 'Độ dài vuốt khi xuống tầng', default: 10, min: 2, max: 40, step: 0.5, unit: '%', description: 'Khoảng cách vuốt từng tầng một để xuống 1 tầng.' },
+    { key: 'scroll.maxVisibleFloorsOverride', group: 'scroll', label: 'Số tầng thao tác mỗi khung hình (0 = Tự động)', default: 0, min: 0, max: 4, step: 1, unit: 'tầng', description: '0 = tự động (2 tầng cho 16:9/4:3/20:9, 4 tầng cho 1:1). Đặt 2/3/4 nếu muốn ép thủ công.' },
     { key: 'scroll.swipePercent', group: 'scroll', label: 'Độ mạnh vuốt (swipe percent)', default: 1.0, min: 0.1, max: 1, step: 0.05, unit: 'tỉ lệ', description: 'Tham số percent của swipeGesture.' },
     { key: 'scroll.swipeSpeed', group: 'scroll', label: 'Tốc độ vuốt tầng', default: 0, min: 0, max: 20000, step: 100, unit: 'px/s', description: '0 = mặc định của Appium (~7500 px/s). Giảm nếu bị trượt quá tầng.' },
     { key: 'scroll.delayBetweenSwipe', group: 'scroll', label: 'Nghỉ giữa các lần vuốt', default: 0.1, min: 0, max: 3, step: 0.05, unit: 's' },
@@ -48,6 +49,7 @@ const params = [
 
     // ===== Bán hàng =====
     { key: 'sell.openShopDelay', group: 'sell', label: 'Nghỉ sau khi mở quầy', default: 1.0, min: 0, max: 5, step: 0.1, unit: 's', description: 'Thời gian chờ bảng bán hàng hiển thị sau khi chạm vào quầy hàng.' },
+    { key: 'sell.maxPriceHoldMs', group: 'sell', label: 'Thời gian giữ nút + tăng max giá bán', default: 3000, min: 500, max: 8000, step: 100, unit: 'ms', description: 'Thời gian đè giữ nút dấu + ở hàng Giá bán khi bật tùy chọn Tăng max giá bán (mặc định 3000ms = 3 giây).' },
     { key: 'sell.scrollShopDuration', group: 'sell', label: 'Tốc độ vuốt danh sách quầy', default: 300, min: 50, max: 5000, step: 50, unit: 'ms' },
     { key: 'sell.scrollBackDuration', group: 'sell', label: 'Tốc độ vuốt quay lại đầu quầy', default: 3000, min: 100, max: 10000, step: 100, unit: 'ms' },
     { key: 'sell.afterScrollDelay', group: 'sell', label: 'Nghỉ sau khi cuộn quầy', default: 0.5, min: 0, max: 5, step: 0.05, unit: 's', description: 'Thời gian nghỉ sau khi cuộn danh sách kệ hàng để chờ hình ảnh ổn định.' },
@@ -70,7 +72,8 @@ const params = [
     { key: 'bug.netSwipeDuration', group: 'bug', label: 'Tốc độ vung vợt', default: 20, min: 20, max: 1000, step: 5, unit: 'ms' },
     { key: 'bug.afterNetDelay', group: 'bug', label: 'Nghỉ sau khi vung vợt', default: 0.5, min: 0, max: 3, step: 0.05, unit: 's', description: 'Thời gian chờ sau khi kéo vợt vào chậu trước khi đóng bảng.' },
     { key: 'bug.closePanelDelay', group: 'bug', label: 'Nghỉ sau khi đóng bảng chọn', default: 0.5, min: 0, max: 3, step: 0.05, unit: 's', description: 'Thời gian nghỉ sau khi bấm đóng bảng bắt bọ.' },
-    { key: 'bug.floorRowHeight', group: 'bug', label: 'Khoảng cách pixel giữa các tầng', default: 220, min: 100, max: 400, step: 1, unit: 'px', description: 'Theo ảnh chuẩn hoá 1000x1000.' },
+    { key: 'bug.floorStepDesignPx', group: 'bug', label: 'Khoảng cách tầng bắt bọ (px thiết kế 1.0x)', default: 282, min: 200, max: 360, step: 2, unit: 'px', description: 'Khoảng cách giữa các tầng theo hệ chuẩn 1.0x (tự nhân renderScale theo độ phân giải máy).' },
+    { key: 'bug.floorRowHeight', group: 'bug', label: 'Khoảng cách pixel tầng (chế độ cũ)', default: 220, min: 100, max: 400, step: 1, unit: 'px', description: 'Tham số tương thích ngược bản 1000x1000 cũ.' },
 
     // ===== Mở game =====
     { key: 'game.afterLaunchDelay', group: 'game', label: 'Chờ sau khi mở app', default: 5, min: 0, max: 60, step: 0.5, unit: 's' },
@@ -84,7 +87,7 @@ const params = [
     { key: 'game.clownSpinWait', group: 'game', label: 'Chờ vòng quay hề quay xong', default: 9, min: 1, max: 30, step: 0.5, unit: 's' },
 
     // ===== Nhận diện ảnh & Chạm =====
-    { key: 'image.defaultMatchRate', group: 'image', label: 'Ngưỡng khớp ảnh mặc định', default: 0.9, min: 0.5, max: 0.99, step: 0.01, unit: 'tỉ lệ', description: 'Giảm nếu tool hay không tìm thấy nút, tăng nếu bấm nhầm.' },
+    { key: 'image.defaultMatchRate', group: 'image', label: 'Ngưỡng khớp ảnh mặc định', default: 0.85, min: 0.5, max: 0.99, step: 0.01, unit: 'tỉ lệ', description: 'Giảm nếu tool hay không tìm thấy nút, tăng nếu bấm nhầm (mặc định 0.85 tối ưu cho đa độ phân giải).' },
     { key: 'image.findRetry', group: 'image', label: 'Số lần chụp lại khi tìm ảnh', default: 2, min: 1, max: 10, step: 1, unit: 'lần' },
     { key: 'image.retryDelay', group: 'image', label: 'Nghỉ giữa các lần tìm ảnh', default: 0.1, min: 0, max: 2, step: 0.05, unit: 's' },
     { key: 'image.postTapDelay', group: 'image', label: 'Thời gian đệm sau khi chạm', default: 0.05, min: 0, max: 1, step: 0.01, unit: 's', description: 'Thời gian nghỉ ngắn sau mỗi lần chạm (tap) để chống trượt cảm ứng trên máy yếu.' },

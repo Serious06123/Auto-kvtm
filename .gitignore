@@ -24,3 +24,6 @@ data/stats.json
 data/feedback_config.json
 data/activity_logs.json
 server/screen/
+server/src/games/sky-garden/item_backup_1000/
+__pycache__/
+*.pyc

@@ -2,6 +2,7 @@ const { remote } = require('webdriverio')
 const { resolve } = require('path')
 const { findCoordinates } = require('./image')
 const { sanitizeDeviceId } = require('./adb')
+const { createGeometry } = require('./geometry')
 const { logErrMsg } = require('../services/log')
 const { P } = require('../services/params')
 
@@ -56,12 +57,16 @@ class Driver {
         this.deviceId = deviceId
         this.width = 0
         this.height = 0
+        this._cachedGeometry = null
         this.accumulatedDelay = 0
         this.speedMultiplierOverride = null
         this.waitIfPaused = null
         this.setStep = null
         this.lastTappedPoint = null
         this.appendLog = null
+        this.currentFloor = 0
+        this.logicalFloor = 0
+        this.actualFloor = 0
     }
 
     startRecordingScreen = async () => {
@@ -80,10 +85,32 @@ class Driver {
         }
     }
 
+    syncWindowSize = (width, height) => {
+        const w = Math.round(Number(width) || 0)
+        const h = Math.round(Number(height) || 0)
+        if (w > 0 && h > 0 && (this.width !== w || this.height !== h)) {
+            this.width = w
+            this.height = h
+            this._cachedGeometry = createGeometry(w, h)
+        }
+    }
+
     setCurrentWindowSize = async () => {
         const { width, height } = await this.driver.getWindowSize()
-        this.width = width
-        this.height = height
+        this.syncWindowSize(width, height)
+    }
+
+    getGeometry = () => {
+        const w = this.width > 0 ? this.width : 1280
+        const h = this.height > 0 ? this.height : 720
+        if (
+            !this._cachedGeometry ||
+            this._cachedGeometry.rawWidth !== w ||
+            this._cachedGeometry.rawHeight !== h
+        ) {
+            this._cachedGeometry = createGeometry(w, h)
+        }
+        return this._cachedGeometry
     }
 
     getSpeedMultiplier = () => resolveSpeedMultiplier(this.speedMultiplierOverride)
@@ -91,16 +118,7 @@ class Driver {
     getX = (x) => Math.round((this.width * (Number(x) || 0)) / 100.0) + randOffset()
     getY = (y) => Math.round((this.height * (Number(y) || 0)) / 100.0) + randOffset()
 
-    tap = async (x, y) => {
-        let pointX = this.getX(x)
-        let pointY = this.getY(y)
-        if (this.width > 0) {
-            pointX = Math.max(0, Math.min(this.width - 1, pointX))
-        }
-        if (this.height > 0) {
-            pointY = Math.max(0, Math.min(this.height - 1, pointY))
-        }
-        await this.driver.executeScript('mobile:clickGesture', [{ x: pointX, y: pointY }])
+    _applyPostTapDelay = async () => {
         const postTapDelay = Number(P('image.postTapDelay'))
         if (!isNaN(postTapDelay) && postTapDelay > 0) {
             const multiplier = resolveSpeedMultiplier(this.speedMultiplierOverride)
@@ -114,6 +132,66 @@ class Driver {
             }
             await this.driver.pause(actualMs)
         }
+    }
+
+    tapPx = async (px, py) => {
+        let pointX = Math.round(Number(px) || 0) + randOffset()
+        let pointY = Math.round(Number(py) || 0) + randOffset()
+        if (this.width > 0) {
+            pointX = Math.max(0, Math.min(this.width - 1, pointX))
+        }
+        if (this.height > 0) {
+            pointY = Math.max(0, Math.min(this.height - 1, pointY))
+        }
+        await this.driver.executeScript('mobile:clickGesture', [{ x: pointX, y: pointY }])
+        await this._applyPostTapDelay()
+    }
+
+    tapAnchor = async (region) => {
+        const g = this.getGeometry()
+        const pt = g.resolvePointToScreen(region)
+        await this.tapPx(pt.x, pt.y)
+        return pt
+    }
+
+    longPressPx = async (px, py, durationMs = 3000) => {
+        let pointX = Math.round(Number(px) || 0) + randOffset()
+        let pointY = Math.round(Number(py) || 0) + randOffset()
+        if (this.width > 0) {
+            pointX = Math.max(0, Math.min(this.width - 1, pointX))
+        }
+        if (this.height > 0) {
+            pointY = Math.max(0, Math.min(this.height - 1, pointY))
+        }
+        const holdMs = Math.max(200, Math.round(Number(durationMs) || 3000))
+        await this.driver
+            .action('pointer', { parameters: { pointerType: 'touch' } })
+            .move({ duration: 0, x: pointX, y: pointY })
+            .down()
+            .pause(holdMs)
+            .up()
+            .perform()
+        await this._applyPostTapDelay()
+    }
+
+    longPressAnchor = async (region, durationMs = 3000) => {
+        const g = this.getGeometry()
+        const pt = g.resolvePointToScreen(region)
+        await this.longPressPx(pt.x, pt.y, durationMs)
+        return pt
+    }
+
+    tap = async (x, y) => {
+        let pointX = this.getX(x)
+        let pointY = this.getY(y)
+        if (this.width > 0) {
+            pointX = Math.max(0, Math.min(this.width - 1, pointX))
+        }
+        if (this.height > 0) {
+            pointY = Math.max(0, Math.min(this.height - 1, pointY))
+        }
+        await this.driver.executeScript('mobile:clickGesture', [{ x: pointX, y: pointY }])
+        await this._applyPostTapDelay()
     }
 
     press = async (key) => {
@@ -163,6 +241,30 @@ class Driver {
         return Buffer.from(String(base64), 'base64')
     }
 
+    /**
+     * Controlled W3C touch drag with brake-hold at destination to eliminate Cocos2d scroll inertia.
+     */
+    swipePx = async (start, end, durationMs = 300, brakeHoldMs = 50) => {
+        const sx = Math.max(0, Math.min((this.width || 1280) - 1, Math.round(start.x)))
+        const sy = Math.max(0, Math.min((this.height || 720) - 1, Math.round(start.y)))
+        const ex = Math.max(0, Math.min((this.width || 1280) - 1, Math.round(end.x)))
+        const ey = Math.max(0, Math.min((this.height || 720) - 1, Math.round(end.y)))
+        const moveDur = Math.max(80, Math.round(Number(durationMs) || 300))
+        const holdDur = Math.max(0, Math.round(Number(brakeHoldMs) || 0))
+
+        let actionChain = this.driver
+            .action('pointer', { parameters: { pointerType: 'touch' } })
+            .move({ duration: 0, x: sx, y: sy })
+            .down()
+            .pause(20)
+            .move({ duration: moveDur, x: ex, y: ey })
+        if (holdDur > 0) {
+            actionChain = actionChain.pause(holdDur)
+        }
+        actionChain = actionChain.up()
+        await actionChain.perform()
+    }
+
     swipe = async (pointA, pointB, direction, options = {}) => {
         const { scaleSpeed = true } = options
         const left = Math.min(pointA.x, pointB.x)
@@ -173,14 +275,12 @@ class Driver {
         const multiplier = scaleSpeed ? resolveSpeedMultiplier(this.speedMultiplierOverride) : 1.0
         const configuredSpeed = Number(P('scroll.swipeSpeed')) || 0
         const baseSpeed = configuredSpeed > 0 ? configuredSpeed : 5000
-        const speed = multiplier > 1
-            ? Math.max(500, Math.round(baseSpeed / multiplier))
-            : configuredSpeed
+        const speed = multiplier > 1 ? Math.max(500, Math.round(baseSpeed / multiplier)) : configuredSpeed
 
         const percent = Number(P('scroll.swipePercent')) || 1.0
         const pixelW = this.width > 0 ? Math.round((this.width * width) / 100.0) : Math.round(width * 10)
         const pixelH = this.height > 0 ? Math.round((this.height * height) / 100.0) : Math.round(height * 10)
-        const distance = Math.max(1, ((direction === 'left' || direction === 'right') ? pixelW : pixelH) * percent)
+        const distance = Math.max(1, (direction === 'left' || direction === 'right' ? pixelW : pixelH) * percent)
 
         if (multiplier > 1) {
             const actualSpeed = Math.max(500, Math.round(baseSpeed / multiplier))
@@ -212,8 +312,66 @@ class Driver {
                 direction,
                 percent,
                 ...(speed > 0 ? { speed } : {}),
-            }
+            },
         ])
+    }
+
+    actionPx = async (points) => {
+        if (!Array.isArray(points) || points.length === 0) return
+        const validPoints = points.filter((p) => p && typeof p === 'object')
+        if (validPoints.length === 0) return
+
+        const maxW = this.width > 0 ? this.width - 1 : 9999
+        const maxH = this.height > 0 ? this.height - 1 : 9999
+        const clampX = (v) => Math.max(0, Math.min(maxW, Math.round(Number(v) || 0)))
+        const clampY = (v) => Math.max(0, Math.min(maxH, Math.round(Number(v) || 0)))
+
+        let actionChain = this.driver.action('pointer', { parameters: { pointerType: 'touch' } })
+        let deltaSum = 0
+
+        const startPoint = validPoints[0]
+        deltaSum += getDurationDelta(startPoint.duration, this.speedMultiplierOverride)
+        actionChain = actionChain
+            .move({
+                duration: getSafeDuration(startPoint.duration, this.speedMultiplierOverride),
+                x: clampX(startPoint.x),
+                y: clampY(startPoint.y),
+            })
+            .down()
+            .pause(P('image.touchHoldTime'))
+
+        if (validPoints.length === 1) {
+            actionChain = actionChain.up()
+        } else {
+            for (let i = 1; i < validPoints.length - 1; i++) {
+                const { duration, x, y } = validPoints[i]
+                deltaSum += getDurationDelta(duration, this.speedMultiplierOverride)
+                actionChain = actionChain.move({
+                    duration: getSafeDuration(duration, this.speedMultiplierOverride),
+                    x: clampX(x),
+                    y: clampY(y),
+                })
+            }
+
+            const lastPoint = validPoints[validPoints.length - 1]
+            deltaSum += getDurationDelta(lastPoint.duration, this.speedMultiplierOverride)
+            actionChain = actionChain
+                .move({
+                    duration: getSafeDuration(lastPoint.duration, this.speedMultiplierOverride),
+                    x: clampX(lastPoint.x),
+                    y: clampY(lastPoint.y),
+                })
+                .pause(P('image.touchHoldTime'))
+                .up()
+        }
+
+        if (P('global.dynamicSleepCompensation')) {
+            this.accumulatedDelay = Math.min(MAX_ACCUMULATED_DELAY_MS, (this.accumulatedDelay || 0) + deltaSum)
+        } else {
+            this.accumulatedDelay = 0
+        }
+
+        await actionChain.perform()
     }
 
     action = async (points) => {
@@ -263,7 +421,11 @@ class Driver {
         while (count++ < P('image.findRetry')) {
             const data = await this.screenshot()
             const points = await findCoordinates(data, itemFilePath, findPosition, rate)
-            if (points.length > 0) return true
+            if (points.length > 0) {
+                const best = points[points.length - 1]
+                if (best.imgW && best.imgH) this.syncWindowSize(best.imgW, best.imgH)
+                return true
+            }
             await this.sleep(P('image.retryDelay'), { compensate: false })
         }
         return false
@@ -276,7 +438,9 @@ class Driver {
             const data = await this.screenshot()
             const points = await findCoordinates(data, itemFilePath, findPosition, rate)
             if (points.length > 0) {
-                return { x: points[points.length - 1].x, y: points[points.length - 1].y }
+                const best = points[points.length - 1]
+                if (best.imgW && best.imgH) this.syncWindowSize(best.imgW, best.imgH)
+                return { x: best.x, y: best.y, px: best.px, py: best.py, score: best.score }
             }
             await this.sleep(P('image.retryDelay'), { compensate: false })
         }
@@ -291,15 +455,19 @@ class Driver {
             const points = await findCoordinates(data, itemFilePath, findPosition, rate)
             if (points.length > 0) {
                 const target = points[points.length - 1]
-                await this.tap(target.x, target.y)
-                this.lastTappedPoint = { x: target.x, y: target.y }
+                if (target.imgW && target.imgH) this.syncWindowSize(target.imgW, target.imgH)
+                if (Number.isFinite(target.px) && Number.isFinite(target.py)) {
+                    await this.tapPx(target.px, target.py)
+                } else {
+                    await this.tap(target.x, target.y)
+                }
+                this.lastTappedPoint = { x: target.x, y: target.y, px: target.px, py: target.py }
                 return true
             }
             await this.sleep(P('image.retryDelay'), { compensate: false })
         }
         return false
     }
-
 }
 
 const connectAppium = async (capabilities) => {
@@ -312,17 +480,17 @@ const connectAppium = async (capabilities) => {
         transformRequest: (requestOptions) => {
             if (requestOptions.headers) {
                 if (typeof requestOptions.headers.delete === 'function') {
-                    requestOptions.headers.delete('Connection');
-                    requestOptions.headers.delete('Content-Length');
+                    requestOptions.headers.delete('Connection')
+                    requestOptions.headers.delete('Content-Length')
                 } else {
-                    delete requestOptions.headers['Connection'];
-                    delete requestOptions.headers['Content-Length'];
-                    delete requestOptions.headers['connection'];
-                    delete requestOptions.headers['content-length'];
+                    delete requestOptions.headers['Connection']
+                    delete requestOptions.headers['Content-Length']
+                    delete requestOptions.headers['connection']
+                    delete requestOptions.headers['content-length']
                 }
             }
-            return requestOptions;
-        }
+            return requestOptions
+        },
     }
     const driver = await remote(wdOpts)
     const deviceId = capabilities['appium:options']?.udid || capabilities['appium:udid'] || capabilities.udid
@@ -337,5 +505,5 @@ module.exports = {
     KeyCode,
     SwipeDirection,
     connectAppium,
-    Driver
+    Driver,
 }

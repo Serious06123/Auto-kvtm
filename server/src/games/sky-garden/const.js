@@ -139,6 +139,7 @@ const ItemKeys = {
     game1: 'game1',
     gameId: 'vn.kvtm.js',
     shopGem: 'shop-gem',
+    shopButton: 'shop_button',
     goDownLast: 'xuong-day',
     friendHouse: 'friend-house',
     myHouse: 'my-house',
@@ -300,6 +301,13 @@ const SlotPositions = {
     cam: 'cam',
     quayhang: 'quayhang',
     batbo: 'batbo',
+    sanxuat: 'sanxuat',
+    xuongday: 'xuongday',
+    readkho: 'readkho',
+    giaohangcu: 'giaohangcu',
+    kimcuongcu: 'kimcuongcu',
+    chuhefree: 'chuhefree',
+    chuhequay: 'chuhequay',
 }
 
 // Merge custom constants dynamically from data/custom_const.json if it exists

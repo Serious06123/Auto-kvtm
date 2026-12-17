@@ -14,9 +14,9 @@ const REGEX = {
     sleep: /await\s+driver\.sleep\(\s*(\d+(\.\d+)?)\s*\);?/,
     harvestTrees: /await\s+core\.harvestTrees\(\s*driver\s*,\s*mutex\s*,\s*(\d+)\s*,\s*(\d+)\s*\);?/,
     plantTrees: /await\s+core\.plantTrees\(\s*driver\s*,\s*mutex\s*,\s*TreeKeys\.(\w+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(true|false))?\s*\);?/,
-    // sellItems: parse cả mảng nhiều item lẫn đơn item, bắt thêm isAds và loop
-    sellItems: /await\s+core\.sellItems\(\s*driver\s*,\s*SellItemOptions\.(\w+)\s*,\s*\[(.+?)\]\s*,\s*mutex\s*,\s*mutex2\s*,\s*removeItems(?:\s*,\s*(false|true))?(?:\s*,\s*(false|true))?\s*\);?/,
-    sellEventItems: /await\s+core\.sellEventItems\(\s*driver\s*,\s*EventKeys(?:\.(\w+)|\[\s*['"](.+?)['"]\s*\])\s*,\s*quantity\s*,\s*false\s*\);?/,
+    // sellItems: parse cả mảng nhiều item lẫn đơn item, bắt thêm isAds, loop và { maxPrice }
+    sellItems: /await\s+core\.sellItems\(\s*driver\s*,\s*SellItemOptions\.(\w+)\s*,\s*\[(.+?)\]\s*,\s*mutex\s*,\s*mutex2\s*,\s*removeItems(?:\s*,\s*(false|true))?(?:\s*,\s*(false|true))?(?:\s*,\s*\{\s*maxPrice\s*:\s*(true|false)\s*\})?\s*\);?/,
+    sellEventItems: /await\s+core\.sellEventItems\(\s*driver\s*,\s*EventKeys(?:\.(\w+)|\[\s*['"](.+?)['"]\s*\])\s*,\s*quantity\s*,\s*(false|true)(?:\s*,\s*(true|false))?\s*\);?/,
     findbugonfloor: /await\s+core\.findbugonfloor\(\s*driver\s*,\s*([\s\S]+?)\s*\);?/
 }
 
@@ -54,17 +54,21 @@ const TEMPLATES = {
     sellItems: (p) => {
         const prefix = getKeyPrefix(p.option)
         const extra = p.advertise === false ? ', false' : ', true'
-        const loopParam = p.sellFullQty !== false ? ', false' : ''
+        const sellFull = p.sellFullQty !== false
+        const hasMaxPrice = p.maxPrice === true
+        const loopParam = sellFull ? ', false' : (hasMaxPrice ? ', true' : '')
+        const maxPriceParam = hasMaxPrice ? ', { maxPrice: true }' : ''
         const itemsArr = (p.items || []).map(it => {
             const keyRef = it.itemKey.includes('-') ? `${prefix}['${it.itemKey}']` : `${prefix}.${it.itemKey}`
             const valStr = p.option === 'events' ? 'quantity' : it.value
             return `{ key: ${keyRef}, value: ${valStr} }`
         }).join(', ')
-        return `await core.sellItems(driver, SellItemOptions.${p.option}, [${itemsArr}], mutex, mutex2, removeItems${extra}${loopParam})`
+        return `await core.sellItems(driver, SellItemOptions.${p.option}, [${itemsArr}], mutex, mutex2, removeItems${extra}${loopParam}${maxPriceParam})`
     },
     sellEventItems: (p) => {
         const keyRef = p.itemKey.includes('-') ? `EventKeys['${p.itemKey}']` : `EventKeys.${p.itemKey}`
-        return `await core.sellEventItems(driver, ${keyRef}, quantity, false)`
+        const maxPriceArg = p.maxPrice === true ? ', true' : ''
+        return `await core.sellEventItems(driver, ${keyRef}, quantity, false${maxPriceArg})`
     },
     findbugonfloor: (p) => {
         const bugs = p.bugs || []
@@ -124,13 +128,15 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                         } else {
                             params.sellFullQty = false
                         }
+                        params.maxPrice = match[5] === 'true'
                     }
                     if (key === 'sellEventItems') {
                         const itemKey = match[1] || match[2]
                         params.option = 'events'
                         params.items = [{ itemKey: itemKey, value: 20 }]
-                        params.advertise = true
+                        params.advertise = match[3] === 'true'
                         params.sellFullQty = false
+                        params.maxPrice = match[4] === 'true'
                     }
                     if (key === 'findbugonfloor') {
                         const argStr = match[1].trim()
@@ -239,6 +245,7 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
         }
         if (selectedFunc === 'sellItems') {
             newStep.params.option = newStep.params.option || 'goods'
+            newStep.params.maxPrice = newStep.params.maxPrice === true
             if (!newStep.params.items || !newStep.params.items.length) {
                 const defKey = newStep.params.option === 'tree' ? 'dua' : (newStep.params.option === 'mineral' ? 'thoidong' : (newStep.params.option === 'events' ? 'bo' : (newStep.params.option === 'other' ? 'gach' : 'traHoaHong')))
                 newStep.params.items = [{ itemKey: defKey, value: 20 }]
@@ -276,7 +283,8 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                 }).join(', ')
                 const fullTag = p.sellFullQty !== false ? ' (Đang bán đủ số lượng ✅)' : '(Không cần bán đủ số lượng ❌)'
                 const adTag = p.advertise === false ? ' (Đang không quảng cáo)' : ' (Đang quảng cáo)'
-                return <Tag color="gold">Bán [{itemsList}] ({p.option}){fullTag} {adTag}</Tag>
+                const priceTag = p.maxPrice === true ? ' (Max giá 💰)' : ''
+                return <Tag color="gold">Bán [{itemsList}] ({p.option}){fullTag} {adTag}{priceTag}</Tag>
             }
             case 'findbugonfloor': {
                 const bugsList = (p.bugs || []).map(b => `${b.bugKey}(${b.value})`).join(', ')
@@ -413,8 +421,8 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
 
             return (
                 <>
-                    <Row gutter={16} style={{ marginBottom: 12 }}>
-                        <Col span={8}>
+                    <Row gutter={12} style={{ marginBottom: 12 }}>
+                        <Col span={6}>
                             <Form.Item label="Loại" style={{ marginBottom: 0 }}>
                                 <Select value={tempParams.option} onChange={v => { setP('option', v); setP('items', []) }}>
                                     {Object.keys(sellOptions).map(k => <Option key={k} value={k}>{k}</Option>)}
@@ -422,7 +430,7 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                                 </Select>
                             </Form.Item>
                         </Col>
-                        <Col span={8}>
+                        <Col span={6}>
                             <Form.Item label="Quảng Cáo" style={{ marginBottom: 0 }}>
                                 <Select value={tempParams.advertise !== false} onChange={v => setP('advertise', v)}>
                                     <Option value={true}>Có</Option>
@@ -430,7 +438,15 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                                 </Select>
                             </Form.Item>
                         </Col>
-                        <Col span={8} style={{ display: 'flex', alignItems: 'flex-end' }}>
+                        <Col span={6}>
+                            <Form.Item label="Tăng max giá bán" style={{ marginBottom: 0 }}>
+                                <Select value={tempParams.maxPrice === true} onChange={v => setP('maxPrice', v)}>
+                                    <Option value={false}>Không</Option>
+                                    <Option value={true}>Có</Option>
+                                </Select>
+                            </Form.Item>
+                        </Col>
+                        <Col span={6} style={{ display: 'flex', alignItems: 'flex-end' }}>
                             <Button type="dashed" icon={<PlusOutlined />} onClick={addItem} block style={{ marginBottom: 0 }}>Thêm Món</Button>
                         </Col>
                     </Row>
@@ -527,6 +543,7 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                                                     advertise: true,
                                                     option: 'goods',
                                                     sellFullQty: false,
+                                                    maxPrice: false,
                                                     items: [{ itemKey: 'traHoaHong', value: 20 }]
                                                 }))
                                             } else if (func === 'findbugonfloor') {

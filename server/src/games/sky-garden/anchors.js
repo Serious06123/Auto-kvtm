@@ -1,0 +1,168 @@
+const { AnchorMode } = require('../../engine/geometry')
+
+/**
+ * Gate 0 verified UI anchors & search ROIs for Khu Vuon Tren May (vn.kvtm.js).
+ * All coordinates are in 1.0x design pixels (1280x600 base) unless mode === DYNAMIC_PERCENT.
+ * Verified on live 1280x720 (16:9), 1920x1080 (16:9), 2400x1080 (20:9), and 1000x1000 (1:1).
+ */
+const ROI_ANCHORS = {
+    // 4 quadrants & 4 halves (screen-percentage based: works for Portrait & Landscape)
+    '1': { mode: AnchorMode.DYNAMIC_PERCENT, x: 0, y: 0, w: 50, h: 50 },
+    '2': { mode: AnchorMode.DYNAMIC_PERCENT, x: 50, y: 0, w: 50, h: 50 },
+    '3': { mode: AnchorMode.DYNAMIC_PERCENT, x: 0, y: 50, w: 50, h: 50 },
+    '4': { mode: AnchorMode.DYNAMIC_PERCENT, x: 50, y: 50, w: 50, h: 50 },
+    '12': { mode: AnchorMode.DYNAMIC_PERCENT, x: 0, y: 0, w: 100, h: 50 },
+    '34': { mode: AnchorMode.DYNAMIC_PERCENT, x: 0, y: 50, w: 100, h: 50 },
+    '13': { mode: AnchorMode.DYNAMIC_PERCENT, x: 0, y: 0, w: 50, h: 100 },
+    '24': { mode: AnchorMode.DYNAMIC_PERCENT, x: 50, y: 0, w: 50, h: 100 },
+
+    // Garden planting & harvesting trays (bottom-left relative to center bottom)
+    caytrong: { mode: AnchorMode.BOTTOM_CENTER, x: -460, y: 70, w: 420, h: 260 },
+    thuhoach: { mode: AnchorMode.BOTTOM_CENTER, x: -460, y: 40, w: 560, h: 340 },
+
+    // Roadside stall (Quầy bán hàng) & item picker (Bán đồ)
+    bando: { mode: AnchorMode.FIXED_CENTER, x: -630, y: -250, w: 565, h: 565 },
+    quayhang: { mode: AnchorMode.FIXED_CENTER, x: -395, y: -230, w: 790, h: 520 },
+
+    // Ground floor chests (Rương báu - verified at y_from_bot=583 on 1280x720)
+    moruong: { mode: AnchorMode.BOTTOM_CENTER, x: -380, y: 120, w: 460, h: 560 },
+
+    // Machine production popup (BOTTOM_CENTER verified on 1280x720 & 1000x1000)
+    sanxuat: { mode: AnchorMode.BOTTOM_CENTER, x: -380, y: 80, w: 760, h: 520 },
+    fullkho: { mode: AnchorMode.FIXED_CENTER, x: -420, y: -260, w: 780, h: 480 },
+
+    // System HUD & side regions
+    kc: { mode: AnchorMode.STICKY_BR, x: 0, y: 100, w: 220, h: 420 },
+    cam: { mode: AnchorMode.BOTTOM_CENTER, x: 40, y: 0, w: 600, h: 200 },
+    xuongday: { mode: AnchorMode.BOTTOM_CENTER, x: -110, y: 0, w: 220, h: 90 },
+
+    // Bug catching net tray (Vợt xanh)
+    batbo: { mode: AnchorMode.BOTTOM_CENTER, x: -460, y: 30, w: 920, h: 580 },
+
+    // Warehouse upgrade OCR strip (verified on 1280x720: clean digits strip only, excluding brick/bucket icons above)
+    readkho: { mode: AnchorMode.FIXED_CENTER, x: -622, y: -119, w: 298, h: 32 },
+
+    // Owl delivery (Giao hàng Cú - verified on 1280x720: orders on right, actions bottom-left)
+    giaohangcu: { mode: AnchorMode.FIXED_CENTER, x: -20, y: -250, w: 480, h: 490 },
+    kimcuongcu: { mode: AnchorMode.FIXED_CENTER, x: -480, y: 160, w: 360, h: 150 },
+
+    // Clown free spin (Vòng quay chú hề - verified on 1280x720: center dx=+282, y_from_bot=143)
+    chuhefree: { mode: AnchorMode.BOTTOM_CENTER, x: 180, y: 20, w: 260, h: 240 },
+    chuhequay: { mode: AnchorMode.FIXED_CENTER, x: -160, y: -140, w: 320, h: 280 },
+}
+
+const UI_ANCHORS = {
+    // Quit dialog ("Ở lại" green button - verified on 1280x720 at center 735, 496 -> dx=+95, dy=+136)
+    quitStayButton: { mode: AnchorMode.FIXED_CENTER, x: 26, y: 116, w: 138, h: 40 },
+    trayDismissSafeTap: { mode: AnchorMode.BOTTOM_CENTER, x: 485, y: 340, w: 40, h: 40 },
+    closeTopRightSafeTap: { mode: AnchorMode.STICKY_TR, x: 35, y: 35, w: 36, h: 36 },
+
+    // Ground return button ("XUỐNG" - verified on 1280x720 at center 638, 690 -> dx=-2, fromBot=30)
+    groundReturnButton: { mode: AnchorMode.BOTTOM_CENTER, x: -30, y: 12, w: 60, h: 36 },
+
+    // Ground floor interactive structures (verified on 1280x720 live screenshot)
+    sellStallOpenButton: { mode: AnchorMode.BOTTOM_CENTER, x: 153, y: 156, w: 60, h: 60 },
+    warehouseOpenButton: { mode: AnchorMode.BOTTOM_CENTER, x: 345, y: 180, w: 60, h: 60 },
+    owlOpenButton: { mode: AnchorMode.STICKY_TR, x: 28, y: 24, w: 56, h: 56 },
+
+    // Chest taps (verified on live 1280x720 KHO BÁU HẢI TẶC popup:
+    // ship body below ruong-bau bubble at (485, 210) -> BOTTOM_CENTER dx=-155, fromBot=510;
+    // modal is FIXED_CENTER: wooden chest at (340, 535) -> dx=-300, dy=+175; "MỞ NGAY" at (640, 434) -> dx=0, dy=+74)
+    chestTapPrimary: { mode: AnchorMode.BOTTOM_CENTER, x: -175, y: 490, w: 40, h: 40 },
+    chestTapSecondary: { mode: AnchorMode.FIXED_CENTER, x: -320, y: 155, w: 40, h: 40 },
+    chestAltPrimary: { mode: AnchorMode.BOTTOM_CENTER, x: -212, y: 490, w: 40, h: 40 },
+    chestAltSecondary: { mode: AnchorMode.FIXED_CENTER, x: -388, y: 172, w: 40, h: 40 },
+    chestCollectTap: { mode: AnchorMode.FIXED_CENTER, x: -20, y: 54, w: 40, h: 40 },
+
+    // Seed tray arrows (verified on 1280x720 cal_tray.png: left=210,526; right=542,526)
+    seedNextArrow: { mode: AnchorMode.BOTTOM_CENTER, x: -118, y: 174, w: 40, h: 40 },
+    seedPrevArrow: { mode: AnchorMode.BOTTOM_CENTER, x: -450, y: 174, w: 40, h: 40 },
+    defaultBasketFallback: { mode: AnchorMode.BOTTOM_CENTER, x: -250, y: 220, w: 40, h: 40 },
+
+    // Machine production panel (verified BOTTOM_CENTER on 1280x720 cal_machine.png & 1000x1000 const.js)
+    // Slot centers: (-43, 515), (+34, 515), (+115, 515), (+34, 434), (+115, 434) from bottom-center
+    makeSlotList: [
+        { mode: AnchorMode.BOTTOM_CENTER, x: -65, y: 493, w: 44, h: 44 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: 12, y: 493, w: 44, h: 44 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: 93, y: 493, w: 44, h: 44 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: 12, y: 412, w: 44, h: 44 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: 93, y: 412, w: 44, h: 44 },
+    ],
+    // Big green production drop box (verified at 514, 363 -> dx=-126, fromBot=357)
+    defaultProductDrop: { mode: AnchorMode.BOTTOM_CENTER, x: -166, y: 317, w: 80, h: 80 },
+    makeNextArrow: { mode: AnchorMode.BOTTOM_CENTER, x: 162, y: 452, w: 36, h: 36 },
+    // Machine repair green coin button inside info modal (verified live on 1280x720 at 940, 480 -> dx=+300, dy=+120)
+    makeRepairConfirmButton: { mode: AnchorMode.FIXED_CENTER, x: 265, y: 101, w: 70, h: 38 },
+
+    // Warehouse OCR tabs (verified on 1280x720 cal_warehouse.png: dx=-65, dy=-160 & -74)
+    warehouseTab1: { mode: AnchorMode.FIXED_CENTER, x: -87, y: -182, w: 44, h: 44 },
+    warehouseTab2: { mode: AnchorMode.FIXED_CENTER, x: -87, y: -96, w: 44, h: 44 },
+
+    // Roadside stall (Quầy bán hàng) category tabs (verified on 1280x720 & 1000x1000)
+    sellOptions: [
+        { mode: AnchorMode.FIXED_CENTER, x: -83, y: -181, w: 44, h: 44 }, // 0: tree
+        { mode: AnchorMode.FIXED_CENTER, x: -83, y: -95, w: 44, h: 44 },  // 1: goods
+        { mode: AnchorMode.FIXED_CENTER, x: -83, y: 4, w: 44, h: 44 },    // 2: other
+        { mode: AnchorMode.FIXED_CENTER, x: -83, y: 106, w: 44, h: 44 },  // 3: mineral
+        { mode: AnchorMode.FIXED_CENTER, x: -83, y: 187, w: 44, h: 44 },  // 4: events
+    ],
+    // 8 visible stall slots (for buy8SlotItem - verified on 1280x720 cal_stall2.png)
+    sellSlotList: [
+        { mode: AnchorMode.FIXED_CENTER, x: -290, y: -120, w: 64, h: 64 },
+        { mode: AnchorMode.FIXED_CENTER, x: -130, y: -120, w: 64, h: 64 },
+        { mode: AnchorMode.FIXED_CENTER, x: 50, y: -120, w: 64, h: 64 },
+        { mode: AnchorMode.FIXED_CENTER, x: 210, y: -120, w: 64, h: 64 },
+        { mode: AnchorMode.FIXED_CENTER, x: -290, y: 110, w: 64, h: 64 },
+        { mode: AnchorMode.FIXED_CENTER, x: -130, y: 110, w: 64, h: 64 },
+        { mode: AnchorMode.FIXED_CENTER, x: 50, y: 110, w: 64, h: 64 },
+        { mode: AnchorMode.FIXED_CENTER, x: 210, y: 110, w: 64, h: 64 },
+    ],
+    // Quantity '+' button (top row "Số lượng:", verified dx=+448, dy=-31)
+    sellQuantityPlusButton: { mode: AnchorMode.FIXED_CENTER, x: 428, y: -51, w: 40, h: 40 },
+    // Price '+' button (bottom row "Giá bán:", verified 83 design px directly below Số lượng '+' -> dx=+448, dy=+52)
+    sellPricePlusButton: { mode: AnchorMode.FIXED_CENTER, x: 428, y: 32, w: 40, h: 40 },
+    sellAdsCheckbox: { mode: AnchorMode.FIXED_CENTER, x: 341, y: 156, w: 38, h: 38 },
+    sellConfirmButton: { mode: AnchorMode.FIXED_CENTER, x: 313, y: 224, w: 90, h: 44 },
+    sellOtherConfirmButton: { mode: AnchorMode.FIXED_CENTER, x: -34, y: 111, w: 60, h: 44 },
+    sellAdsBoostConfirmButton: { mode: AnchorMode.FIXED_CENTER, x: -30, y: 235, w: 60, h: 44 },
+    sellAdsBoostCloseButton: { mode: AnchorMode.FIXED_CENTER, x: 112, y: -274, w: 44, h: 44 },
+    sellShelfSwipeRightStart: { mode: AnchorMode.FIXED_CENTER, x: -345, y: 53, w: 20, h: 20 },
+    sellShelfSwipeRightEnd: { mode: AnchorMode.FIXED_CENTER, x: 302, y: 53, w: 20, h: 20 },
+    sellShelfSwipeLeftStart: { mode: AnchorMode.FIXED_CENTER, x: 302, y: 53, w: 20, h: 20 },
+    sellShelfSwipeLeftEnd: { mode: AnchorMode.FIXED_CENTER, x: -345, y: 53, w: 20, h: 20 },
+
+    // Friend house bar (verified on 1280x720 cal_friends.png: y_from_bot=230, x=190,348,508,668,828 -> step 160)
+    friendHouseList: [
+        { mode: AnchorMode.BOTTOM_CENTER, x: -480, y: 200, w: 60, h: 60 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: -322, y: 200, w: 60, h: 60 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: -162, y: 200, w: 60, h: 60 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: -2, y: 200, w: 60, h: 60 },
+        { mode: AnchorMode.BOTTOM_CENTER, x: 158, y: 200, w: 60, h: 60 },
+    ],
+
+    // Livestock event modal anchors (converted from 1000x1000 design coordinates to Gate 0 anchors)
+    makeEventsBottomTap: { mode: AnchorMode.BOTTOM_CENTER, x: -135, y: 47, w: 40, h: 40 },
+    makeEventsSwipeStart: { mode: AnchorMode.FIXED_CENTER, x: -461, y: 53, w: 20, h: 20 },
+    makeEventsSwipeEnd: { mode: AnchorMode.FIXED_CENTER, x: 358, y: 53, w: 20, h: 20 },
+    makeEventsItemTap: { mode: AnchorMode.FIXED_CENTER, x: -263, y: 118, w: 40, h: 40 },
+    makeEventsDragStart: { mode: AnchorMode.FIXED_CENTER, x: -122, y: -165, w: 40, h: 40 },
+    makeEventsDragEnd: { mode: AnchorMode.FIXED_CENTER, x: -364, y: 54, w: 40, h: 40 },
+
+    // Launcher & login fallback regions (updated after Phase 0B new Launcher capture)
+    loginAccountTap: { mode: AnchorMode.DYNAMIC_PERCENT, x: 85.9, y: 91.9, w: 1, h: 1 },
+    loginSkipTap: { mode: AnchorMode.DYNAMIC_PERCENT, x: 97.1, y: 97.1, w: 1, h: 1 },
+}
+
+function getRoiAnchor(findPosition) {
+    if (!findPosition) return null
+    if (typeof findPosition === 'object' && findPosition.mode) {
+        return findPosition
+    }
+    return ROI_ANCHORS[String(findPosition)] || null
+}
+
+module.exports = {
+    ROI_ANCHORS,
+    UI_ANCHORS,
+    getRoiAnchor,
+}

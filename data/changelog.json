@@ -1,5 +1,16 @@
 [
     {
+        "version": "4.1.0",
+        "date": "2026-12-17",
+        "changes": [
+            "Nâng cấp toàn bộ hệ thống lên đa độ phân giải (Gate 0): hỗ trợ mượt mà các màn hình 16:9 (1280x720, 1920x1080), 4:3 (800x600, 1024x768, 1280x960, 1600x1200) và 20:9 thay cho 1000x1000 đã bị game chặn.",
+            "Tương thích ngược 100% với toàn bộ 62 kịch bản auto và profile cũ: lớp tầng ảo tự chia cụm 2 tầng/khung hình khi trồng cây, thu hoạch, bắt bọ, sản xuất và giữ nguyên cơ chế vuốt từ từ từng tầng một ổn định như bản cũ.",
+            "Chuyển đổi 100% tọa độ giao diện sang neo đa độ phân giải (mở rương hải tặc, giao hàng cú, vòng quay hề free, nâng kho OCR, quầy bán hàng, sửa độ bền máy sau sản xuất, sự kiện) — loại bỏ hoàn toàn tọa độ cứng 1000x1000.",
+            "Chuẩn hóa bộ 144 ảnh mẫu về chuẩn 1.0x, cập nhật ảnh Launcher ZingPlay mới (game1.png), nâng cấp OpenCV tìm ảnh đa tỷ lệ kèm Luma Guard chống nhận nhầm nền tối sau popup, nâng cấp OCR không ép 1000x1000 và tự chuẩn hóa ảnh khi cắt mới trên Web UI.",
+            "Thêm tùy chọn Tăng max giá bán (mặc định: Không) ở cả giao diện điều khiển chính và trình chỉnh sửa bước bán hàng: tự đè giữ nút + giá bán (~3 giây, chỉnh được trong Tham số → Bán hàng) trước khi bấm bán."
+        ]
+    },
+    {
         "version": "4.0.1",
         "date": "2026-11-28",
         "changes": [

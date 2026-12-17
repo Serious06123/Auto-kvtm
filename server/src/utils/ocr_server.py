@@ -64,19 +64,39 @@ def run_ocr():
         if img is None:
             return jsonify({"error": "Không có dữ liệu ảnh hợp lệ"}), 400
             
-        # Thuật toán cắt gọt (Crop) chuyển thể từ JS thuần sang Numpy OpenCV C++
+        # Cắt vùng số lượng nguyên liệu kho theo hệ đa độ phân giải Gate 0 (renderScale = min(W/1280, H/600))
         h, w = img.shape[:2]
-        img_resized = cv2.resize(img, (1000, 1000))
-        
-        if w >= h: 
-            # Màn hình ngang (isRotated = false)
-            # Thông số readkho: { x: 17, y: 405, w: 225, h: 25 }
-            # Numpy crop: [y:y+h, x:x+w]
-            cropped = img_resized[405:430, 17:242]
-        else: 
-            # Màn hình dọc (isRotated = true)
-            # Khung bị hoán đổi (Swapped crop): { x: 405, y: 17, w: 25, h: 225 }
-            cropped = img_resized[17:242, 405:430]
+        crop_rect = data.get('crop_rect') if isinstance(data, dict) else None
+
+        if isinstance(crop_rect, dict) and all(k in crop_rect for k in ('x', 'y', 'w', 'h')):
+            cx = max(0, min(w - 1, int(round(float(crop_rect['x'])))))
+            cy = max(0, min(h - 1, int(round(float(crop_rect['y'])))))
+            cw = max(1, min(w - cx, int(round(float(crop_rect['w'])))))
+            ch = max(1, min(h - cy, int(round(float(crop_rect['h'])))))
+            cropped = img[cy:cy + ch, cx:cx + cw]
+        else:
+            # Fallback tự tính theo Gate 0 FIXED_CENTER readkho (dx=-622..-324, dy=-119..-87)
+            landscape_w = max(w, h)
+            landscape_h = min(w, h)
+            render_scale = min(landscape_w / 1280.0, landscape_h / 600.0)
+            design_w = max(1, int(round(landscape_w / render_scale)))
+            design_h = max(1, int(round(landscape_h / render_scale)))
+            d_left = max(0, int(round(design_w / 2.0 - 622)))
+            d_top = max(0, int(round(design_h / 2.0 - 119)))
+            d_w = 298
+            d_h = 32
+            sx = max(0, min(landscape_w - 1, int(round(d_left * render_scale))))
+            sy = max(0, min(landscape_h - 1, int(round(d_top * render_scale))))
+            sw = max(1, min(landscape_w - sx, int(round(d_w * render_scale))))
+            sh = max(1, min(landscape_h - sy, int(round(d_h * render_scale))))
+            if w >= h:
+                cropped = img[sy:sy + sh, sx:sx + sw]
+            else:
+                cropped = img[sx:sx + sw, sy:sy + sh]
+
+        # Phóng đại 2x nếu dải chữ số nhỏ (VD màn hình 800x600 / 1024x768) giúp EasyOCR đọc nét hơn
+        if cropped.shape[0] < 42:
+            cropped = cv2.resize(cropped, (cropped.shape[1] * 2, cropped.shape[0] * 2), interpolation=cv2.INTER_CUBIC)
 
         # LƯU ẢNH CẮT GỌN (Dùng để đối chiếu OCR)
         try:

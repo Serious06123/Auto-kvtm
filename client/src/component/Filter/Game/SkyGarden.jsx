@@ -40,6 +40,7 @@ const SkyGarden = (props) => {
   const [giaoHangCuRegular, setGiaoHangCuRegular] = useState(true)
   const [giaoHangCuDeleteInvalid, setGiaoHangCuDeleteInvalid] = useState(false)
   const [giaoHangCuReactivateGem, setGiaoHangCuReactivateGem] = useState(false)
+  const [maxSellPrice, setMaxSellPrice] = useState(false)
   const [gameOption, setGameOption] = useState(['sellItems', 'openChests', 'openGame'])
   const [speedMultiplierOverride, setSpeedMultiplierOverride] = useState(null)
   const [autoOption, setAutoOption] = useState([])
@@ -115,6 +116,7 @@ const SkyGarden = (props) => {
     if (opts.giaoHangCuRegular !== undefined) setGiaoHangCuRegular(Boolean(opts.giaoHangCuRegular))
     if (opts.giaoHangCuDeleteInvalid !== undefined) setGiaoHangCuDeleteInvalid(Boolean(opts.giaoHangCuDeleteInvalid))
     if (opts.giaoHangCuReactivateGem !== undefined) setGiaoHangCuReactivateGem(Boolean(opts.giaoHangCuReactivateGem))
+    setMaxSellPrice(Boolean(opts.maxSellPrice))
 
     const boolKeys = [
       'openGame',
@@ -262,6 +264,7 @@ const SkyGarden = (props) => {
       openChests: gameOption.includes('openChests'),
       vongQuayHeFree: gameOption.includes('vongQuayHeFree'),
       sellItems: gameOption.includes('sellItems'),
+      maxSellPrice: Boolean(maxSellPrice),
       removeItems: gameOption.includes('removeItems'),
       kho1: gameOption.includes('kho1'),
       kho2: gameOption.includes('kho2'),
@@ -316,6 +319,7 @@ const SkyGarden = (props) => {
     giaoHangCuRegular,
     giaoHangCuDeleteInvalid,
     giaoHangCuReactivateGem,
+    maxSellPrice,
     speedMultiplierOverride,
   ])
 
@@ -544,6 +548,16 @@ const SkyGarden = (props) => {
               </Col>
             </Row>
           </Checkbox.Group>
+
+          {(gameOption.includes('sellItems') || gameOption.includes('kho1') || gameOption.includes('kho2')) && (
+            <Row gutter={[8, 8]} style={{ marginTop: 12, paddingLeft: 12, borderLeft: '2px solid #faad14' }}>
+              <Col span={24}>
+                <Checkbox checked={maxSellPrice} onChange={e => setMaxSellPrice(e.target.checked)}>
+                  Tăng max giá bán (đè giữ nút + giá bán trước khi bán)
+                </Checkbox>
+              </Col>
+            </Row>
+          )}
 
           {gameOption.includes('openGame') && (
             <Row gutter={[8, 8]} style={{ marginTop: 12 }}>

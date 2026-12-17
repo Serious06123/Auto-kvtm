@@ -143,7 +143,46 @@ class ADBHelper {
     static getScreenSize = async (deviceId) => {
         assertValidDeviceId(deviceId)
         const output = await runExecFileAsync(adbBin, ['-s', deviceId, 'shell', 'wm', 'size'])
-        return parseWmSize(output)
+        const baseSize = parseWmSize(output)
+        if (!baseSize) return null
+
+        // Kiểm tra hướng xoay thực tế: ảnh chụp gần nhất hoặc SurfaceOrientation từ dumpsys
+        try {
+            const safeName = sanitizeDeviceId(deviceId)
+            const cachedPng = path.resolve(__dirname, `../../screen/${safeName}.png`)
+            if (fs.existsSync(cachedPng)) {
+                const fd = fs.openSync(cachedPng, 'r')
+                try {
+                    const hdr = Buffer.alloc(24)
+                    const bytesRead = fs.readSync(fd, hdr, 0, 24, 0)
+                    if (bytesRead === 24 && hdr[0] === 0x89 && hdr[1] === 0x50 && hdr[2] === 0x4e && hdr[3] === 0x47) {
+                        const pngW = hdr.readUInt32BE(16)
+                        const pngH = hdr.readUInt32BE(20)
+                        const sameDims =
+                            (pngW === baseSize.width && pngH === baseSize.height) ||
+                            (pngW === baseSize.height && pngH === baseSize.width)
+                        if (sameDims && pngW > 0 && pngH > 0) {
+                            return { width: pngW, height: pngH }
+                        }
+                    }
+                } finally {
+                    fs.closeSync(fd)
+                }
+            }
+        } catch (_) {}
+
+        try {
+            const dispOut = await runExecFileAsync(adbBin, ['-s', deviceId, 'shell', 'dumpsys', 'input'])
+            const orientMatch = dispOut.match(/SurfaceOrientation:\s*(\d)/i)
+            if (orientMatch) {
+                const orient = Number(orientMatch[1])
+                if ((orient === 1 || orient === 3) && baseSize.height > baseSize.width) {
+                    return { width: baseSize.height, height: baseSize.width }
+                }
+            }
+        } catch (_) {}
+
+        return baseSize
     }
 
     static tapPercent = async (deviceId, xPercent, yPercent) => {

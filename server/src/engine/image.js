@@ -4,88 +4,227 @@ const { logErrMsg } = require('../services/log')
 const path = require('path')
 const fs = require('fs')
 const { P } = require('../services/params')
+const { createGeometry } = require('./geometry')
+const { getRoiAnchor } = require('../games/sky-garden/anchors')
 
-const defaultSize = [1000, 1000]
 const MAX_TEMPLATE_CACHE = 100
-const templateCache = new Map()
-const bugTemplateCache = new Map()
+const MAX_SCALED_CACHE = 180
+const rawTemplateCache = new Map() // resolvedPath -> { mtimeMs, mat (BGR 1.0x), luma }
+const scaledTemplateCache = new Map() // `${resolvedPath}|${scaleMilli}` -> { resolvedPath, mtimeMs, scaleMilli, mat (BGR), luma }
+const bugTemplateCache = new Map() // `${resolvedPath}|${scaleMilli}` -> { resolvedPath, name, mtimeMs, scaleMilli, normal, flipped, hsvMean }
 
-const getCachedTemplateMat = async (itemFilePath) => {
+const LAUNCHER_KEYS = new Set(['dang-nhap', 'game1', 'game', 'launcher-play', 'launcher-login'])
+const SYSTEM_MULTI_SCALE_KEYS = new Set(['shop-gem', 'shop_button', 'thu-hoach', 'xuong-day', 'dang-nhap', 'game1', 'game'])
+const FULLSCREEN_FALLBACK_KEYS = new Set(['shop-gem', 'shop_button', 'dang-nhap', 'game1', 'game'])
+const KEY_THRESHOLD_CAPS = {
+    'dang-nhap': 0.78,
+    game1: 0.80,
+    game: 0.80,
+    'xuong-day': 0.76,
+}
+
+function getTemplateBaseKey(itemFilePath) {
+    if (!itemFilePath) return ''
+    return path.basename(String(itemFilePath), path.extname(String(itemFilePath))).toLowerCase()
+}
+
+function computeMatBgrLuma(bgrMat) {
+    const mean = cv.mean(bgrMat)
+    return 0.114 * mean[0] + 0.587 * mean[1] + 0.299 * mean[2]
+}
+
+function jimpToBgrMat(jimpImg) {
+    let rgba = null
+    try {
+        rgba = cv.matFromImageData(jimpImg.bitmap)
+        const bgr = new cv.Mat()
+        cv.cvtColor(rgba, bgr, cv.COLOR_RGBA2BGR)
+        return bgr
+    } finally {
+        rgba && rgba.delete()
+    }
+}
+
+function evictScaledForPath(resolvedPath) {
+    for (const [key, entry] of scaledTemplateCache.entries()) {
+        if (entry.resolvedPath === resolvedPath) {
+            entry.mat && entry.mat.delete()
+            scaledTemplateCache.delete(key)
+        }
+    }
+}
+
+function evictBugForPath(resolvedPath) {
+    for (const [key, entry] of bugTemplateCache.entries()) {
+        if (entry.resolvedPath === resolvedPath) {
+            entry.normal && entry.normal.delete()
+            entry.flipped && entry.flipped.delete()
+            bugTemplateCache.delete(key)
+        }
+    }
+}
+
+const getCachedRawTemplate = async (itemFilePath) => {
     const resolved = path.resolve(itemFilePath)
     const mtimeMs = fs.statSync(resolved).mtimeMs
-    const cached = templateCache.get(resolved)
+    const cached = rawTemplateCache.get(resolved)
     if (cached && cached.mtimeMs === mtimeMs) {
-        templateCache.delete(resolved)
-        templateCache.set(resolved, cached)
-        return cached.mat
+        rawTemplateCache.delete(resolved)
+        rawTemplateCache.set(resolved, cached)
+        return cached
     }
     if (cached) {
         cached.mat && cached.mat.delete()
-        templateCache.delete(resolved)
+        rawTemplateCache.delete(resolved)
+        evictScaledForPath(resolved)
     }
 
     const imageTemplate = await Jimp.read(resolved)
-    const mat = cv.matFromImageData(imageTemplate.bitmap)
-    if (templateCache.size >= MAX_TEMPLATE_CACHE) {
-        const oldestKey = templateCache.keys().next().value
-        const oldest = templateCache.get(oldestKey)
+    const mat = jimpToBgrMat(imageTemplate)
+    const luma = computeMatBgrLuma(mat)
+    if (rawTemplateCache.size >= MAX_TEMPLATE_CACHE) {
+        const oldestKey = rawTemplateCache.keys().next().value
+        const oldest = rawTemplateCache.get(oldestKey)
         oldest && oldest.mat && oldest.mat.delete()
-        templateCache.delete(oldestKey)
+        rawTemplateCache.delete(oldestKey)
+        evictScaledForPath(oldestKey)
     }
-    templateCache.set(resolved, { mtimeMs, mat })
-    return mat
+    const entry = { resolvedPath: resolved, mtimeMs, mat, luma }
+    rawTemplateCache.set(resolved, entry)
+    return entry
 }
 
-const getCachedBugTemplate = async (templatePath, normalizedBug) => {
+const getCachedScaledTemplate = async (itemFilePath, scale) => {
+    const raw = await getCachedRawTemplate(itemFilePath)
+    const clampedScale = Math.max(0.15, Math.min(4.0, Number(scale) || 1.0))
+    const scaleMilli = Math.round(clampedScale * 1000)
+
+    // Fast path: 1.0x (1280x720 / 1280x960) uses raw template directly with zero resize overhead
+    if (Math.abs(scaleMilli - 1000) <= 5) {
+        return { mat: raw.mat, luma: raw.luma, scale: 1.0 }
+    }
+
+    const cacheKey = `${raw.resolvedPath}|${scaleMilli}`
+    const cached = scaledTemplateCache.get(cacheKey)
+    if (cached && cached.mtimeMs === raw.mtimeMs) {
+        scaledTemplateCache.delete(cacheKey)
+        scaledTemplateCache.set(cacheKey, cached)
+        return { mat: cached.mat, luma: cached.luma, scale: scaleMilli / 1000 }
+    }
+    if (cached) {
+        cached.mat && cached.mat.delete()
+        scaledTemplateCache.delete(cacheKey)
+    }
+
+    const tw = Math.max(4, Math.round(raw.mat.cols * clampedScale))
+    const th = Math.max(4, Math.round(raw.mat.rows * clampedScale))
+    const resized = new cv.Mat()
+    const interp = clampedScale < 1.0 ? cv.INTER_AREA : cv.INTER_CUBIC
+    cv.resize(raw.mat, resized, new cv.Size(tw, th), 0, 0, interp)
+    const luma = computeMatBgrLuma(resized)
+
+    if (scaledTemplateCache.size >= MAX_SCALED_CACHE) {
+        const oldestKey = scaledTemplateCache.keys().next().value
+        const oldest = scaledTemplateCache.get(oldestKey)
+        oldest && oldest.mat && oldest.mat.delete()
+        scaledTemplateCache.delete(oldestKey)
+    }
+    const entry = {
+        resolvedPath: raw.resolvedPath,
+        mtimeMs: raw.mtimeMs,
+        scaleMilli,
+        mat: resized,
+        luma,
+    }
+    scaledTemplateCache.set(cacheKey, entry)
+    return { mat: resized, luma, scale: scaleMilli / 1000 }
+}
+
+const getCachedBugTemplate = async (templatePath, normalizedBug, scale = 1.0) => {
     const resolved = path.resolve(templatePath)
     const mtimeMs = fs.statSync(resolved).mtimeMs
-    const cached = bugTemplateCache.get(resolved)
+    const clampedScale = Math.max(0.2, Math.min(4.0, Number(scale) || 1.0))
+    const scaleMilli = Math.round(clampedScale * 1000)
+    const cacheKey = `${resolved}|${scaleMilli}`
+
+    const cached = bugTemplateCache.get(cacheKey)
     if (cached && cached.mtimeMs === mtimeMs) {
-        bugTemplateCache.delete(resolved)
-        bugTemplateCache.set(resolved, cached)
+        bugTemplateCache.delete(cacheKey)
+        bugTemplateCache.set(cacheKey, cached)
         return cached
     }
     if (cached) {
         cached.normal && cached.normal.delete()
         cached.flipped && cached.flipped.delete()
-        bugTemplateCache.delete(resolved)
+        bugTemplateCache.delete(cacheKey)
     }
 
     const imageTemplate = await Jimp.read(resolved)
-    const normal = cv.matFromImageData(imageTemplate.bitmap)
-    const flipped = cv.matFromImageData(imageTemplate.clone().flip(true, false).bitmap)
-    if (bugTemplateCache.size >= MAX_TEMPLATE_CACHE) {
-        const oldestKey = bugTemplateCache.keys().next().value
-        const oldest = bugTemplateCache.get(oldestKey)
-        oldest && oldest.normal && oldest.normal.delete()
-        oldest && oldest.flipped && oldest.flipped.delete()
-        bugTemplateCache.delete(oldestKey)
+    let baseMat = null
+    let hsvMat = null
+    try {
+        baseMat = jimpToBgrMat(imageTemplate)
+        let normal
+        if (Math.abs(scaleMilli - 1000) <= 5) {
+            normal = baseMat
+            baseMat = null
+        } else {
+            const tw = Math.max(4, Math.round(baseMat.cols * clampedScale))
+            const th = Math.max(4, Math.round(baseMat.rows * clampedScale))
+            normal = new cv.Mat()
+            const interp = clampedScale < 1.0 ? cv.INTER_AREA : cv.INTER_CUBIC
+            cv.resize(baseMat, normal, new cv.Size(tw, th), 0, 0, interp)
+        }
+        const flipped = new cv.Mat()
+        cv.flip(normal, flipped, 1)
+        hsvMat = new cv.Mat()
+        cv.cvtColor(normal, hsvMat, cv.COLOR_BGR2HSV)
+        const hsvMean = cv.mean(hsvMat)
+
+        if (bugTemplateCache.size >= MAX_TEMPLATE_CACHE) {
+            const oldestKey = bugTemplateCache.keys().next().value
+            const oldest = bugTemplateCache.get(oldestKey)
+            oldest && oldest.normal && oldest.normal.delete()
+            oldest && oldest.flipped && oldest.flipped.delete()
+            bugTemplateCache.delete(oldestKey)
+        }
+        const entry = {
+            resolvedPath: resolved,
+            name: normalizedBug,
+            mtimeMs,
+            scaleMilli,
+            normal,
+            flipped,
+            hsvMean,
+        }
+        bugTemplateCache.set(cacheKey, entry)
+        return entry
+    } finally {
+        baseMat && baseMat.delete()
+        hsvMat && hsvMat.delete()
     }
-    const entry = { name: normalizedBug, mtimeMs, normal, flipped }
-    bugTemplateCache.set(resolved, entry)
-    return entry
 }
 
 const invalidateTemplateCache = (filePath = null) => {
     if (filePath) {
         const resolved = path.resolve(filePath)
-        const t = templateCache.get(resolved)
+        const t = rawTemplateCache.get(resolved)
         if (t) {
             t.mat && t.mat.delete()
-            templateCache.delete(resolved)
+            rawTemplateCache.delete(resolved)
         }
-        const b = bugTemplateCache.get(resolved)
-        if (b) {
-            b.normal && b.normal.delete()
-            b.flipped && b.flipped.delete()
-            bugTemplateCache.delete(resolved)
-        }
+        evictScaledForPath(resolved)
+        evictBugForPath(resolved)
         return
     }
-    for (const entry of templateCache.values()) {
+    for (const entry of rawTemplateCache.values()) {
         entry && entry.mat && entry.mat.delete()
     }
-    templateCache.clear()
+    rawTemplateCache.clear()
+    for (const entry of scaledTemplateCache.values()) {
+        entry && entry.mat && entry.mat.delete()
+    }
+    scaledTemplateCache.clear()
     for (const entry of bugTemplateCache.values()) {
         entry && entry.normal && entry.normal.delete()
         entry && entry.flipped && entry.flipped.delete()
@@ -94,154 +233,135 @@ const invalidateTemplateCache = (filePath = null) => {
 }
 
 const getTemplateCacheStats = () => ({
-    templates: templateCache.size,
+    templates: rawTemplateCache.size,
+    scaledTemplates: scaledTemplateCache.size,
     bugTemplates: bugTemplateCache.size,
-    total: templateCache.size + bugTemplateCache.size,
+    total: rawTemplateCache.size + bugTemplateCache.size,
     max: MAX_TEMPLATE_CACHE,
 })
 
-const getCropInfo = (findPosition, isRotated) => {
-    let result = null
-    switch (findPosition) {
-        case '1':
-            result = { x: 0, y: 0, w: 500, h: 500 }
-            break
-        case '2':
-            result = { x: 500, y: 0, w: 500, h: 500 }
-            break
-        case '3':
-            result = { x: 0, y: 500, w: 500, h: 500 }
-            break
-        case '4':
-            result = { x: 500, y: 500, w: 500, h: 500 }
-            break
-        case '12':
-            result = { x: 0, y: 0, w: 1000, h: 500 }
-            break
-        case '34':
-            result = { x: 0, y: 500, w: 1000, h: 500 }
-            break
-        case '13':
-            result = { x: 0, y: 0, w: 500, h: 1000 }
-            break
-        case '24':
-            result = { x: 500, y: 0, w: 500, h: 1000 }
-            break
-        case 'caytrong':
-            result = { x: 176, y: 780, w: 234, h: 156 }
-            break
-        case 'thuhoach':
-            result = { x: 281, y: 750, w: 100, h: 103 }
-            break
-        case 'bando':
-            result = { x: 15, y: 343, w: 400, h: 400 }
-            break
-        case 'moruong':
-            result = { x: 293, y: 510, w: 200, h: 200 }
-            break
-        case 'fullkho':
-            result = { x: 172, y: 301, w: 582, h: 304 }
-            break
-        case 'kc':
-            result = { x: 850, y: 590, w: 150, h: 310 }
-            break
-        case 'cam':
-            result = { x: 540, y: 850, w: 460, h: 150 }
-            break
-        case 'quayhang':
-            result = { x: 200, y: 341, w: 600, h: 400 }
-            break
-        case 'batbo':
-            result = { x: 275, y: 517, w: 550, h: 454 }
-            break
-        case 'readkho':
-            result = { x: 17, y: 405, w: 225, h: 25 }
-            break
-        case 'giaohangcu':
-            result = { x: 492, y: 312, w: 345, h: 359 }
-            break
-        case 'kimcuongcu':
-            result = { x: 149, y: 646, w: 217, h: 75 }
-            break
-        case 'chuhefree':
-            result = { x: 675, y: 858, w: 115, h: 125 }
-            break
-        case 'chuhequay':
-            result = { x: 453, y: 471, w: 97, h: 68 }
-            break
-        default:
-            return null
+function buildScalesForKey(baseKey, geometry) {
+    const dedup = (arr) => {
+        const seen = new Set()
+        const out = []
+        for (const v of arr) {
+            const m = Math.round(v * 1000)
+            if (m >= 150 && m <= 4000 && !seen.has(m)) {
+                seen.add(m)
+                out.push(m / 1000)
+            }
+        }
+        return out
     }
 
-    if (isRotated) {
-        return {
-            x: result.y,
-            y: result.x,
-            w: result.h,
-            h: result.w,
-        }
+    if (LAUNCHER_KEYS.has(baseKey)) {
+        const b = geometry.launcherScale
+        return dedup([b, b * 0.85, b * 1.15, b * 0.72, b * 1.30, b * 0.58, geometry.renderScale, 1.0])
     }
-    return result
+    const base = geometry.renderScale
+    if (SYSTEM_MULTI_SCALE_KEYS.has(baseKey)) {
+        return dedup([base, base * 0.90, base * 1.10, base * 0.80, base * 1.22, 1.0])
+    }
+    return dedup([base, base * 0.92, base * 1.08])
 }
 
-const readAndResizeImage = async (data, findPosition) => {
-    const imageSource = await Jimp.read(data)
-    let isRotated = false
-    if (imageSource.bitmap.width >= imageSource.bitmap.height) {
-        imageSource.resize(defaultSize[0], defaultSize[1])
-    } else {
-        imageSource.resize(defaultSize[1], defaultSize[0])
-        isRotated = true
+function resolveEffectiveThreshold(baseKey, explicitRate) {
+    if (explicitRate !== null && explicitRate !== undefined && !isNaN(Number(explicitRate))) {
+        return Number(explicitRate)
     }
-
-    var cropInfo = getCropInfo(findPosition, isRotated)
-    cropInfo && imageSource.crop(cropInfo.x, cropInfo.y, cropInfo.w, cropInfo.h)
-
-    return [imageSource, isRotated]
+    const defaultRate = Number(P('image.defaultMatchRate')) || 0.85
+    const cap = KEY_THRESHOLD_CAPS[baseKey]
+    return cap !== undefined ? Math.min(defaultRate, cap) : defaultRate
 }
 
-const getPercentByPoint = (point, isRotated, findPosition) => {
-    var cropInfo = getCropInfo(findPosition, isRotated)
-
-    if (cropInfo == null) {
+function resolveSearchRect(geometry, findPosition) {
+    if (!findPosition) {
         return {
-            x: (point.x / defaultSize[isRotated ? 1 : 0]) * 100.0,
-            y: (point.y / defaultSize[isRotated ? 0 : 1]) * 100.0,
+            x: 0,
+            y: 0,
+            w: geometry.rawWidth,
+            h: geometry.rawHeight,
         }
     }
-
+    const anchor = getRoiAnchor(findPosition)
+    if (!anchor) {
+        return {
+            x: 0,
+            y: 0,
+            w: geometry.rawWidth,
+            h: geometry.rawHeight,
+        }
+    }
+    const rect = geometry.resolveRegionToScreen(anchor)
     return {
-        x: ((point.x + cropInfo.x) / defaultSize[isRotated ? 1 : 0]) * 100.0,
-        y: ((point.y + cropInfo.y) / defaultSize[isRotated ? 0 : 1]) * 100.0,
+        x: rect.left,
+        y: rect.top,
+        w: rect.width,
+        h: rect.height,
     }
 }
 
-async function findCoordinates(data, itemFilePath, findPosition = null, rate = null) {
-    let src = null
-    let templ = null
+/**
+ * Legacy-compatible helper: reads live screenshot and crops to ROI without distorting aspect ratio.
+ */
+const readAndResizeImage = async (data, findPosition = null) => {
+    const imageSource = await Jimp.read(data)
+    const geometry = createGeometry(imageSource.bitmap.width, imageSource.bitmap.height)
+    const cropInfo = findPosition ? resolveSearchRect(geometry, findPosition) : null
+    if (cropInfo) {
+        imageSource.crop(cropInfo.x, cropInfo.y, cropInfo.w, cropInfo.h)
+    }
+    return [imageSource, geometry.isPortrait, geometry, cropInfo]
+}
+
+function passesLumaGuard(srcBgr, x, y, tw, th, tplLuma) {
+    if (!(tplLuma > 35.0)) return true
+    if (x < 0 || y < 0 || x + tw > srcBgr.cols || y + th > srcBgr.rows) return true
+    let patch = null
+    try {
+        patch = srcBgr.roi(new cv.Rect(x, y, tw, th))
+        const patchLuma = computeMatBgrLuma(patch)
+        return patchLuma >= tplLuma * 0.48 && patchLuma <= tplLuma * 2.15
+    } finally {
+        patch && patch.delete()
+    }
+}
+
+/**
+ * Runs single-scale TM_CCOEFF_NORMED on BGR crop with contour peak extraction & luma guard.
+ */
+function matchSingleScale(srcBgr, templMat, tplLuma, thresholdVal, offsetX, offsetY, totalW, totalH, usedScale) {
+    if (templMat.cols > srcBgr.cols || templMat.rows > srcBgr.rows) {
+        return { bestScore: 0, matches: [] }
+    }
     let processedImage = null
     let binaryMat = null
     let mask = null
     let contours = null
     let hierarchy = null
     try {
-        const [imageSource, isRotated] = await readAndResizeImage(data, findPosition)
-        src = cv.matFromImageData(imageSource.bitmap)
-        templ = await getCachedTemplateMat(itemFilePath)
         processedImage = new cv.Mat()
         binaryMat = new cv.Mat()
         mask = new cv.Mat()
         contours = new cv.MatVector()
         hierarchy = new cv.Mat()
 
-        const thresholdVal = rate !== null ? rate : P('image.defaultMatchRate')
+        cv.matchTemplate(srcBgr, templMat, processedImage, cv.TM_CCOEFF_NORMED, mask)
+        const minMax = cv.minMaxLoc(processedImage)
+        let bestScore = Number.isFinite(minMax.maxVal) ? minMax.maxVal : 0
 
-        cv.matchTemplate(src, templ, processedImage, cv.TM_CCOEFF_NORMED, mask)
+        // Guard bestScore too when peak is dimmed behind a modal
+        if (bestScore >= thresholdVal && minMax.maxLoc) {
+            if (!passesLumaGuard(srcBgr, minMax.maxLoc.x, minMax.maxLoc.y, templMat.cols, templMat.rows, tplLuma)) {
+                bestScore = 0
+            }
+        }
+
         cv.threshold(processedImage, binaryMat, thresholdVal, 1, cv.THRESH_BINARY)
         binaryMat.convertTo(binaryMat, cv.CV_8UC1)
         cv.findContours(binaryMat, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
 
-        let result = []
+        const matches = []
         for (let i = 0; i < contours.size(); ++i) {
             const contourMat = contours.get(i)
             try {
@@ -276,37 +396,52 @@ async function findCoordinates(data, itemFilePath, findPosition = null, rate = n
 
                 let bestX = startX
                 let bestY = startY
-                let bestScore = -Infinity
+                let peakScore = -Infinity
                 for (let ry = startY; ry <= endY; ry++) {
                     for (let rx = startX; rx <= endX; rx++) {
                         const val = processedImage.floatAt(ry, rx)
-                        if (val > bestScore) {
-                            bestScore = val
+                        if (val > peakScore) {
+                            peakScore = val
                             bestX = rx
                             bestY = ry
                         }
                     }
                 }
 
-                result.push({
-                    x: Math.floor(bestX + templ.cols / 2),
-                    y: Math.floor(bestY + templ.rows / 2),
-                    score: Number.isFinite(bestScore) ? bestScore : 0,
+                if (!Number.isFinite(peakScore) || peakScore < thresholdVal) continue
+                if (!passesLumaGuard(srcBgr, bestX, bestY, templMat.cols, templMat.rows, tplLuma)) continue
+
+                const absLeft = bestX + offsetX
+                const absTop = bestY + offsetY
+                const centerPxX = Math.floor(absLeft + templMat.cols / 2)
+                const centerPxY = Math.floor(absTop + templMat.rows / 2)
+
+                matches.push({
+                    x: (centerPxX / totalW) * 100.0,
+                    y: (centerPxY / totalH) * 100.0,
+                    px: centerPxX,
+                    py: centerPxY,
+                    boxX: (absLeft / totalW) * 100.0,
+                    boxY: (absTop / totalH) * 100.0,
+                    boxW: (templMat.cols / totalW) * 100.0,
+                    boxH: (templMat.rows / totalH) * 100.0,
+                    imgW: totalW,
+                    imgH: totalH,
+                    score: peakScore,
+                    usedScale,
                 })
             } finally {
                 contourMat && contourMat.delete()
             }
         }
 
-        // Sắp xếp tăng dần theo độ khớp để points[points.length - 1] luôn là điểm khớp chính xác nhất
-        result.sort((a, b) => a.score - b.score)
-
-        return result.map((point) => getPercentByPoint(point, isRotated, findPosition))
-    } catch (err) {
-        logErrMsg(cvTranslateError(cv, err))
-        return []
+        // Ascending score so matches[matches.length - 1] is always the highest-confidence hit
+        matches.sort((a, b) => a.score - b.score)
+        if (matches.length > 0 && matches[matches.length - 1].score > bestScore) {
+            bestScore = matches[matches.length - 1].score
+        }
+        return { bestScore, matches }
     } finally {
-        src && src.delete()
         processedImage && processedImage.delete()
         binaryMat && binaryMat.delete()
         mask && mask.delete()
@@ -315,44 +450,147 @@ async function findCoordinates(data, itemFilePath, findPosition = null, rate = n
     }
 }
 
+async function runMultiScaleSearch(fullJimp, itemFilePath, findPosition, thresholdVal) {
+    const imgW = fullJimp.bitmap.width
+    const imgH = fullJimp.bitmap.height
+    const geometry = createGeometry(imgW, imgH)
+    const baseKey = getTemplateBaseKey(itemFilePath)
+    const scales = buildScalesForKey(baseKey, geometry)
+
+    const searchInRect = async (rect) => {
+        const cropImg =
+            rect.x === 0 && rect.y === 0 && rect.w === imgW && rect.h === imgH
+                ? fullJimp
+                : fullJimp.clone().crop(rect.x, rect.y, rect.w, rect.h)
+
+        let srcBgr = null
+        try {
+            srcBgr = jimpToBgrMat(cropImg)
+            let bestOverallScore = 0
+            let bestScale = scales[0] || 1.0
+
+            for (const sc of scales) {
+                const { mat: templMat, luma: tplLuma, scale: actualScale } = await getCachedScaledTemplate(itemFilePath, sc)
+                const { bestScore, matches } = matchSingleScale(
+                    srcBgr,
+                    templMat,
+                    tplLuma,
+                    thresholdVal,
+                    rect.x,
+                    rect.y,
+                    imgW,
+                    imgH,
+                    actualScale
+                )
+                if (bestScore > bestOverallScore) {
+                    bestOverallScore = bestScore
+                    bestScale = actualScale
+                }
+                if (matches.length > 0) {
+                    return {
+                        bestScore: matches[matches.length - 1].score,
+                        usedScale: actualScale,
+                        matches,
+                        geometry,
+                    }
+                }
+            }
+            return {
+                bestScore: bestOverallScore,
+                usedScale: bestScale,
+                matches: [],
+                geometry,
+            }
+        } finally {
+            srcBgr && srcBgr.delete()
+        }
+    }
+
+    const primaryRect = resolveSearchRect(geometry, findPosition)
+    let outcome = await searchInRect(primaryRect)
+
+    // Full-screen fallback for critical system/launcher icons when ROI missed
+    const isSubRect = primaryRect.x > 0 || primaryRect.y > 0 || primaryRect.w < imgW || primaryRect.h < imgH
+    if (outcome.matches.length === 0 && isSubRect && FULLSCREEN_FALLBACK_KEYS.has(baseKey)) {
+        const fullOutcome = await searchInRect({ x: 0, y: 0, w: imgW, h: imgH })
+        if (fullOutcome.matches.length > 0 || fullOutcome.bestScore > outcome.bestScore) {
+            outcome = fullOutcome
+        }
+    }
+
+    return outcome
+}
+
+async function findCoordinates(data, itemFilePath, findPosition = null, rate = null) {
+    try {
+        const baseKey = getTemplateBaseKey(itemFilePath)
+        const thresholdVal = resolveEffectiveThreshold(baseKey, rate)
+        const fullJimp = await Jimp.read(data)
+        const outcome = await runMultiScaleSearch(fullJimp, itemFilePath, findPosition, thresholdVal)
+        return outcome.matches.map((m) => ({
+            x: m.x,
+            y: m.y,
+            px: m.px,
+            py: m.py,
+            imgW: m.imgW,
+            imgH: m.imgH,
+            score: m.score,
+            usedScale: m.usedScale,
+        }))
+    } catch (err) {
+        logErrMsg(cvTranslateError(cv, err))
+        return []
+    }
+}
+
+function circularHsvDiff(bgrPatch, meanHsvTpl) {
+    let hsv = null
+    try {
+        hsv = new cv.Mat()
+        cv.cvtColor(bgrPatch, hsv, cv.COLOR_BGR2HSV)
+        const meanA = cv.mean(hsv)
+        let hDiff = Math.abs(meanA[0] - meanHsvTpl[0])
+        if (hDiff > 90.0) hDiff = 180.0 - hDiff
+        const sDiff = Math.abs(meanA[1] - meanHsvTpl[1])
+        const vDiff = Math.abs(meanA[2] - meanHsvTpl[2])
+        return ((hDiff / 90.0) + (sDiff / 255.0) + (vDiff / 255.0)) * (100.0 / 3.0)
+    } finally {
+        hsv && hsv.delete()
+    }
+}
+
 async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
-    let mats = []
-    let templates = []
+    const mats = []
+    const templates = []
     try {
         let screenshots = []
         let actualRois = rois
         let actualBugType = bugType
-        let actualFloorIndex = floorIndex
 
         if (Array.isArray(data1)) {
             screenshots = data1
             actualRois = data2
             actualBugType = rois
-            actualFloorIndex = bugType || 0
         } else {
             screenshots = [data1]
         }
 
-        // Đọc và chuyển đổi toàn bộ danh sách ảnh chụp màn hình sang Mat của OpenCV
-        let jimpImages = await Promise.all(screenshots.map((s) => Jimp.read(s)))
-        mats = jimpImages.map((img) => {
-            if (img.bitmap.width >= img.bitmap.height) {
-                img.resize(defaultSize[0], defaultSize[1])
-            } else {
-                img.resize(defaultSize[1], defaultSize[0])
-            }
-            return cv.matFromImageData(img.bitmap)
-        })
-
-        let bugTypes = []
-        if (Array.isArray(actualBugType)) {
-            bugTypes = actualBugType
-        } else {
-            bugTypes = [actualBugType]
+        if (!screenshots.length || !Array.isArray(actualRois) || !actualRois.length) {
+            return []
         }
 
-        // Đọc tất cả template ảnh cho mỗi loại bọ được chọn
-        for (let type of bugTypes) {
+        const jimpImages = await Promise.all(screenshots.map((s) => Jimp.read(s)))
+        const imgW = jimpImages[0].bitmap.width
+        const imgH = jimpImages[0].bitmap.height
+        const geometry = createGeometry(imgW, imgH)
+
+        for (const img of jimpImages) {
+            mats.push(jimpToBgrMat(img))
+        }
+
+        const bugTypes = Array.isArray(actualBugType) ? actualBugType : [actualBugType]
+
+        for (const type of bugTypes) {
             let normalizedBug = type
             if (type === 'ong') normalizedBug = 'ong-vang'
             if (type === 'buom') normalizedBug = 'buom-hong'
@@ -360,7 +598,7 @@ async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
 
             const templatePath = path.resolve(__dirname, `../games/sky-garden/item/${normalizedBug}-head.png`)
             if (fs.existsSync(templatePath)) {
-                const cachedTpl = await getCachedBugTemplate(templatePath, normalizedBug)
+                const cachedTpl = await getCachedBugTemplate(templatePath, normalizedBug, geometry.renderScale)
                 templates.push(cachedTpl)
             }
         }
@@ -370,55 +608,57 @@ async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
             return []
         }
 
-        let result = []
-
-        let roiResults = []
+        const matchThreshold = Number(P('bug.matchThreshold')) || 0.6
+        const roiResults = []
 
         for (let i = 0; i < actualRois.length; i++) {
             const roi = actualRois[i]
-            const rect = new cv.Rect(roi.x, roi.y, roi.w, roi.h)
-
             let bestMaxVal = 0
             let matchCount = 0
-            let bestJimpImage = jimpImages[0]
             let matchedBugName = ''
 
-            // Quét qua các ảnh chụp màn hình
             for (let s = 0; s < mats.length; s++) {
+                const frame = mats[s]
+                const rx = Math.max(0, Math.min(frame.cols - 1, Math.round(roi.x)))
+                const ry = Math.max(0, Math.min(frame.rows - 1, Math.round(roi.y)))
+                const rw = Math.max(1, Math.min(frame.cols - rx, Math.round(roi.w)))
+                const rh = Math.max(1, Math.min(frame.rows - ry, Math.round(roi.h)))
+
                 let crop = null
                 try {
-                    crop = mats[s].roi(rect)
+                    crop = frame.roi(new cv.Rect(rx, ry, rw, rh))
                     let foundBug = false
-                    let maxValForScreen = 0
 
-                    for (let tpl of templates) {
+                    for (const tpl of templates) {
+                        if (crop.cols < tpl.normal.cols || crop.rows < tpl.normal.rows) continue
                         let matchResult = null
                         try {
                             matchResult = new cv.Mat()
-                            // 1. So khớp mẫu xuôi
-                            cv.matchTemplate(crop, tpl.normal, matchResult, cv.TM_CCOEFF_NORMED)
-                            let minMax = cv.minMaxLoc(matchResult)
-                            let val = minMax.maxVal
-
-                            if (val >= P('bug.matchThreshold')) {
-                                foundBug = true
-                            } else {
-                                // 2. So khớp mẫu ngược (lật ngang)
-                                cv.matchTemplate(crop, tpl.flipped, matchResult, cv.TM_CCOEFF_NORMED)
-                                let minMaxFlipped = cv.minMaxLoc(matchResult)
-                                val = minMaxFlipped.maxVal
-                                if (val >= P('bug.matchThreshold')) {
-                                    foundBug = true
+                            for (let pass = 0; pass < 2; pass++) {
+                                const tmpl = pass === 0 ? tpl.normal : tpl.flipped
+                                cv.matchTemplate(crop, tmpl, matchResult, cv.TM_CCOEFF_NORMED)
+                                const minMax = cv.minMaxLoc(matchResult)
+                                const val = minMax.maxVal
+                                if (Number.isFinite(val) && val > bestMaxVal) {
+                                    bestMaxVal = val
+                                    matchedBugName = tpl.name
                                 }
-                            }
-
-                            if (val > maxValForScreen) {
-                                maxValForScreen = val
-                            }
-                            if (val > bestMaxVal) {
-                                bestMaxVal = val
-                                bestJimpImage = jimpImages[s]
-                                matchedBugName = tpl.name
+                                if (Number.isFinite(val) && val >= matchThreshold) {
+                                    let hitPatch = null
+                                    let hsvOk = true
+                                    try {
+                                        if (minMax.maxLoc && minMax.maxLoc.x + tmpl.cols <= crop.cols && minMax.maxLoc.y + tmpl.rows <= crop.rows) {
+                                            hitPatch = crop.roi(new cv.Rect(minMax.maxLoc.x, minMax.maxLoc.y, tmpl.cols, tmpl.rows))
+                                            hsvOk = circularHsvDiff(hitPatch, tpl.hsvMean) <= 26.0
+                                        }
+                                    } finally {
+                                        hitPatch && hitPatch.delete()
+                                    }
+                                    if (hsvOk) {
+                                        foundBug = true
+                                        break
+                                    }
+                                }
                             }
                         } finally {
                             matchResult && matchResult.delete()
@@ -442,10 +682,10 @@ async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
             })
         }
 
-        // Bước 2: Đánh giá chậu có bọ dựa trên biểu quyết đa số hoặc điều kiện chậu lân cận
+        const result = []
         for (let i = 0; i < roiResults.length; i++) {
             const current = roiResults[i]
-            const potIndex = i % 6 // Index chậu từ 0 đến 5 trên cùng một tầng
+            const potIndex = i % 6
 
             let bestFoundBug = false
             const threshold = mats.length >= 3 ? 3 : 1
@@ -453,35 +693,26 @@ async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
             if (current.matchCount >= threshold) {
                 bestFoundBug = true
             } else if (mats.length >= 3 && current.matchCount === 2) {
-                // Kiểm tra 2 chậu kế bên trên cùng một tầng
                 let leftNeighborOk = true
                 let rightNeighborOk = true
-
-                if (potIndex > 0) {
-                    const left = roiResults[i - 1]
-                    if (left.matchCount >= 2) {
-                        leftNeighborOk = false
-                    }
+                if (potIndex > 0 && roiResults[i - 1].matchCount >= 2) {
+                    leftNeighborOk = false
                 }
-                if (potIndex < 5) {
-                    const right = roiResults[i + 1]
-                    if (right.matchCount >= 2) {
-                        rightNeighborOk = false
-                    }
+                if (potIndex < 5 && i + 1 < roiResults.length && roiResults[i + 1].matchCount >= 2) {
+                    rightNeighborOk = false
                 }
-
                 if (leftNeighborOk && rightNeighborOk) {
                     bestFoundBug = true
                 }
             }
 
             console.log(
-                `[Bắt bọ Debug] Tầng ${current.roi.floorIndex + 1} - Chậu ${current.index} (${current.matchedBugName || 'none'}): Số lần khớp = ${current.matchCount}/${mats.length}, Độ khớp lớn nhất = ${current.bestMaxVal.toFixed(3)}${bestFoundBug && current.matchCount === 2 ? ' (Chấp nhận vì 2 chậu bên cạnh < 2)' : ''}`
+                `[Bắt bọ Debug] Tầng ${(current.roi.floorIndex || 0) + 1} - Chậu ${current.index} (${current.matchedBugName || 'none'}): Số lần khớp = ${current.matchCount}/${mats.length}, Độ khớp lớn nhất = ${current.bestMaxVal.toFixed(3)}${bestFoundBug && current.matchCount === 2 ? ' (Chấp nhận vì 2 chậu bên cạnh < 2)' : ''}`
             )
 
             if (bestFoundBug) {
                 console.log(
-                    `[Bắt bọ] Tầng ${current.roi.floorIndex + 1} - Chậu ${current.index} XÁC NHẬN KHỚP! Khớp ${current.matchCount}/${mats.length} ảnh. Độ khớp lớn nhất: ${current.bestMaxVal.toFixed(3)}`
+                    `[Bắt bọ] Tầng ${(current.roi.floorIndex || 0) + 1} - Chậu ${current.index} XÁC NHẬN KHỚP! Khớp ${current.matchCount}/${mats.length} ảnh. Độ khớp lớn nhất: ${current.bestMaxVal.toFixed(3)}`
                 )
                 result.push({
                     index: current.index,
@@ -502,73 +733,29 @@ async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
 }
 
 async function testMatchCoordinates(screenBuffer, itemFilePath, findPosition = null, rate = null) {
-    let src = null
-    let templ = null
-    let rawResult = null
-    let binMat = null
-    let mask = null
-    let contours = null
-    let hierarchy = null
-    const thresholdVal = rate !== null && rate !== undefined && !isNaN(Number(rate))
-        ? Number(rate)
-        : P('image.defaultMatchRate')
+    const baseKey = getTemplateBaseKey(itemFilePath)
+    const thresholdVal = resolveEffectiveThreshold(baseKey, rate)
     try {
-        const [imageSource, isRotated] = await readAndResizeImage(screenBuffer, findPosition)
-        src = cv.matFromImageData(imageSource.bitmap)
-        templ = await getCachedTemplateMat(itemFilePath)
-        rawResult = new cv.Mat()
-        binMat = new cv.Mat()
-        mask = new cv.Mat()
-        contours = new cv.MatVector()
-        hierarchy = new cv.Mat()
-
-        cv.matchTemplate(src, templ, rawResult, cv.TM_CCOEFF_NORMED, mask)
-        const minMax = cv.minMaxLoc(rawResult)
-        const bestScore = Number.isFinite(minMax.maxVal) ? minMax.maxVal : 0
-
-        cv.threshold(rawResult, binMat, thresholdVal, 1, cv.THRESH_BINARY)
-        binMat.convertTo(binMat, cv.CV_8UC1)
-        cv.findContours(binMat, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)
-
-        const cropInfo = getCropInfo(findPosition, isRotated)
-        const totalW = defaultSize[isRotated ? 1 : 0]
-        const totalH = defaultSize[isRotated ? 0 : 1]
-        const offsetX = cropInfo ? cropInfo.x : 0
-        const offsetY = cropInfo ? cropInfo.y : 0
-
-        const matches = []
-        for (let i = 0; i < contours.size(); ++i) {
-            const contourMat = contours.get(i)
-            try {
-                const point = contourMat.data32S
-                const px = point[0]
-                const py = point[1]
-                let score = bestScore
-                try {
-                    if (py >= 0 && py < rawResult.rows && px >= 0 && px < rawResult.cols) {
-                        const localVal = rawResult.floatAt(py, px)
-                        if (Number.isFinite(localVal)) score = localVal
-                    }
-                } catch (_) {}
-
-                matches.push({
-                    x: ((px + offsetX) / totalW) * 100.0,
-                    y: ((py + offsetY) / totalH) * 100.0,
-                    w: (templ.cols / totalW) * 100.0,
-                    h: (templ.rows / totalH) * 100.0,
-                    centerX: ((px + offsetX + templ.cols / 2) / totalW) * 100.0,
-                    centerY: ((py + offsetY + templ.rows / 2) / totalH) * 100.0,
-                    score: Math.round(score * 1000) / 1000,
-                })
-            } finally {
-                contourMat && contourMat.delete()
-            }
-        }
-
+        const fullJimp = await Jimp.read(screenBuffer)
+        const outcome = await runMultiScaleSearch(fullJimp, itemFilePath, findPosition, thresholdVal)
+        const g = outcome.geometry
         return {
-            bestScore: Math.round(bestScore * 1000) / 1000,
+            bestScore: Math.round(outcome.bestScore * 1000) / 1000,
             threshold: thresholdVal,
-            matches,
+            usedScale: Math.round(outcome.usedScale * 1000) / 1000,
+            renderScale: Math.round(g.renderScale * 1000) / 1000,
+            resolution: `${g.rawWidth}x${g.rawHeight}`,
+            designSize: `${g.designWidth}x${g.designHeight}`,
+            matches: outcome.matches.map((m) => ({
+                x: m.boxX,
+                y: m.boxY,
+                w: m.boxW,
+                h: m.boxH,
+                centerX: m.x,
+                centerY: m.y,
+                score: Math.round(m.score * 1000) / 1000,
+                usedScale: Math.round(m.usedScale * 1000) / 1000,
+            })),
         }
     } catch (err) {
         logErrMsg(cvTranslateError(cv, err))
@@ -578,13 +765,6 @@ async function testMatchCoordinates(screenBuffer, itemFilePath, findPosition = n
             matches: [],
             error: cvTranslateError(cv, err),
         }
-    } finally {
-        src && src.delete()
-        rawResult && rawResult.delete()
-        binMat && binMat.delete()
-        mask && mask.delete()
-        contours && contours.delete()
-        hierarchy && hierarchy.delete()
     }
 }
 
@@ -595,4 +775,5 @@ module.exports = {
     testMatchCoordinates,
     invalidateTemplateCache,
     getTemplateCacheStats,
+    LAUNCHER_KEYS,
 }

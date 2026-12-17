@@ -1,110 +1,262 @@
 const { KeyCode, SwipeDirection } = require('../../engine/webdriverio')
 const { sanitizeDeviceId } = require('../../engine/adb')
 const { detectBugInROIs } = require('../../engine/image')
+const { createGeometry, createFloorEngine } = require('../../engine/geometry')
+const { ROI_ANCHORS, UI_ANCHORS } = require('./anchors')
 const fs = require('fs')
 const {
     DelayTime,
-    MakeSlotList,
-    FirstRowSlotList,
-    SecondRowSlotList,
-    DefaultBasket,
-    DefaultProduct,
-    SellOptions,
     ItemKeys,
     SellItemOptions,
-    SellSlotList,
-    FriendHouseList,
-    PlantSlotList,
     SlotPositions,
-    ThirdRowSlotList,
-    FourthRowSlotList,
-    BugKeys,
-    ProductTreeKeys,
-    ProductMineralKeys,
-    OtherKeys,
-    ProductKeys,
 } = require('./const')
 
 const { resolve } = require('path')
 const { P } = require('../../services/params')
 const { sendAlert } = require('../../services/notify')
 const stats = require('../../services/stats')
+
+// ===== Multi-resolution geometry & compatibility helpers =====
+
+const _getGeometry = (driver) => {
+    if (driver && typeof driver.getGeometry === 'function') {
+        return driver.getGeometry()
+    }
+    const w = driver && driver.width > 0 ? driver.width : 1000
+    const h = driver && driver.height > 0 ? driver.height : 1000
+    return createGeometry(w, h)
+}
+
+const _getFloorEngine = (driver) => {
+    const g = _getGeometry(driver)
+    return createFloorEngine(g)
+}
+
+const _getVisibleFloors = (driver) => {
+    const override = Math.round(Number(P('scroll.maxVisibleFloorsOverride')) || 0)
+    if (override >= 2 && override <= 4) return override
+    return _getGeometry(driver).operationalVisibleFloors
+}
+
+const _tapAnchor = async (driver, region) => {
+    if (driver && typeof driver.tapAnchor === 'function') {
+        return await driver.tapAnchor(region)
+    }
+    const g = _getGeometry(driver)
+    const pt = g.resolvePointToScreen(region)
+    await driver.tap(pt.xPct, pt.yPct)
+    return pt
+}
+
+const _longPressAnchor = async (driver, region, durationMs = 3000) => {
+    if (driver && typeof driver.longPressAnchor === 'function') {
+        return await driver.longPressAnchor(region, durationMs)
+    }
+    const g = _getGeometry(driver)
+    const pt = g.resolvePointToScreen(region)
+    if (driver && typeof driver.longPressPx === 'function') {
+        await driver.longPressPx(pt.x, pt.y, durationMs)
+        return pt
+    }
+    if (driver && typeof driver.action === 'function') {
+        await driver.action([
+            { duration: 0, x: pt.xPct, y: pt.yPct },
+            { duration: Math.max(200, Math.round(Number(durationMs) || 3000)), x: pt.xPct, y: pt.yPct },
+        ])
+    } else if (driver && typeof driver.tap === 'function') {
+        await driver.tap(pt.xPct, pt.yPct)
+    }
+    return pt
+}
+
+const _tapPx = async (driver, px, py) => {
+    if (driver && typeof driver.tapPx === 'function') {
+        return await driver.tapPx(px, py)
+    }
+    const g = _getGeometry(driver)
+    await driver.tap((px / g.rawWidth) * 100, (py / g.rawHeight) * 100)
+}
+
+const _tapCoord = async (driver, coord) => {
+    if (!coord) return
+    if (driver && typeof driver.tapPx === 'function' && Number.isFinite(coord.px) && Number.isFinite(coord.py)) {
+        await driver.tapPx(coord.px, coord.py)
+    } else {
+        await driver.tap(coord.x, coord.y)
+    }
+}
+
+const _coordToPx = (driver, coord) => {
+    const g = _getGeometry(driver)
+    if (coord && Number.isFinite(coord.px) && Number.isFinite(coord.py)) {
+        return { x: coord.px, y: coord.py }
+    }
+    return {
+        x: Math.round(((Number(coord?.x) || 0) / 100) * g.rawWidth),
+        y: Math.round(((Number(coord?.y) || 0) / 100) * g.rawHeight),
+    }
+}
+
+const _actionPx = async (driver, pxPoints) => {
+    if (driver && typeof driver.actionPx === 'function') {
+        return await driver.actionPx(pxPoints)
+    }
+    const g = _getGeometry(driver)
+    const pctPoints = pxPoints.map((p) => ({
+        duration: p.duration,
+        x: (p.x / g.rawWidth) * 100,
+        y: (p.y / g.rawHeight) * 100,
+    }))
+    return await driver.action(pctPoints)
+}
+
+const _resetFloorTracking = (driver) => {
+    driver.currentFloor = 0
+    driver.logicalFloor = 0
+    driver.actualFloor = 0
+}
+
+const _scrollFloorsPhysical = async (driver, deltaFloors) => {
+    const delta = Math.round(Number(deltaFloors) || 0)
+    if (delta === 0) return
+    const goingUp = delta > 0
+    const steps = Math.abs(delta)
+
+    // Vuốt từng tầng một theo đúng cơ chế cũ của KVTM (gộp 2 tầng vào 1 cú vuốt dài sẽ bị game fling nhảy vọt 5-6 tầng)
+    for (let i = 0; i < steps; i++) {
+        if (driver.isStopped && driver.isStopped()) return
+        if (goingUp) {
+            await driver.swipe(
+                { x: 50, y: 50 },
+                { x: 50, y: 50 + P('scroll.upDistance') },
+                SwipeDirection.DOWN,
+                { scaleSpeed: false }
+            )
+            driver.actualFloor = (driver.actualFloor || 0) + 1
+        } else {
+            await driver.swipe(
+                { x: 50, y: 50 },
+                { x: 50, y: 50 - P('scroll.downDistance') },
+                SwipeDirection.UP,
+                { scaleSpeed: false }
+            )
+            driver.actualFloor = Math.max(0, (driver.actualFloor || 0) - 1)
+        }
+        await driver.sleep(P('scroll.delayBetweenSwipe'), { compensate: false })
+    }
+    await driver.sleep(P('scroll.delayAfterScroll'), { compensate: false })
+}
+
+const _syncActualFloor = async (driver, targetFloor) => {
+    const target = Math.max(0, Math.round(Number(targetFloor) || 0))
+    const currentActual = Math.max(0, Math.round(Number(driver.actualFloor ?? driver.currentFloor ?? 0)))
+    driver.actualFloor = currentActual
+    const diff = target - currentActual
+    if (diff !== 0) {
+        await _scrollFloorsPhysical(driver, diff)
+    }
+}
+
+// ===== Core Game Actions =====
+
 const openGame = async (driver, _retryDepth = 0) => {
     driver.setStep?.('Đang khởi động lại game')
     await driver.press(KeyCode.HOME)
     await driver.closeApp(ItemKeys.gameId)
     await driver.openApp(ItemKeys.gameId)
     await driver.sleep(P('game.afterLaunchDelay'), { compensate: false })
-    // reset current window size
-    await driver.setCurrentWindowSize()
+    await driver.setCurrentWindowSize?.()
 
-    let gamePosition = null
+    // Fast-check: some game versions resume straight into garden
+    if (await haveshoponscreen(driver)) {
+        await backToGame(driver)
+        _resetFloorTracking(driver)
+        return
+    }
+
+    // Step 1: Handle Launcher (supports both new Launcher UI and legacy ZingPlay Launcher)
+    let gamePosition = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.game1), null)
     let count = 0
-    let tk = null
-    await driver.tap(85.9, 91.9)
-    while (!tk && count < P('game.loginRetry')) {
-        tk = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.dangnhap), SlotPositions.p3p4)
-        if (tk) {
-            await driver.tap(tk.x, tk.y)
-            await driver.sleep(1, { compensate: false })
-            break
-        }
-        await driver.tap(97.1, 97.1)
-        await driver.sleep(1, { compensate: false })
-        await driver.tap(85.9, 91.9)
-        count++
-    }
-    count = 0
-    while (!gamePosition) {
-        if (count > P('game.findServerRetry')) break
-        await driver.tap(97.1, 97.1)
-        await driver.sleep(1, { compensate: false })
-        await driver.tap(85.9, 91.9)
+    if (!gamePosition) {
+        while (count < P('game.loginRetry')) {
+            if (driver.isStopped && driver.isStopped()) return
+            if (await haveshoponscreen(driver)) {
+                await backToGame(driver)
+                _resetFloorTracking(driver)
+                return
+            }
+            gamePosition = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.game1), null)
+            if (gamePosition) break
 
-        gamePosition = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.game1), SlotPositions.p1p3)
+            const tk = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.dangnhap), null)
+            if (tk) {
+                await _tapCoord(driver, tk)
+                await driver.sleep(1.2, { compensate: false })
+                break
+            }
+            await driver.sleep(1, { compensate: false })
+            count++
+        }
+    }
+
+    count = 0
+    while (!gamePosition && count <= P('game.findServerRetry')) {
+        if (driver.isStopped && driver.isStopped()) return
+        if (await haveshoponscreen(driver)) {
+            await backToGame(driver)
+            _resetFloorTracking(driver)
+            return
+        }
+        gamePosition = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.game1), null)
+        if (gamePosition) break
         await driver.sleep(1, { compensate: false })
         count++
     }
-    count = 0
+
     if (!gamePosition) {
         if (_retryDepth < 3 && !(driver.isStopped && driver.isStopped())) {
             return await openGame(driver, _retryDepth + 1)
         }
-        throw new Error('openGame: server button (game1) not found')
+        throw new Error('openGame: server/launcher play button (game1) not found')
     }
-    await driver.tap(gamePosition.x, gamePosition.y)
+
+    await _tapCoord(driver, gamePosition)
     await driver.sleep(P('game.afterSelectServerDelay'), { compensate: false })
 
-    // reset current window size
-    await driver.setCurrentWindowSize()
-    let kc = null
+    // Re-sync orientation after switching from Launcher to Landscape Garden
+    await driver.setCurrentWindowSize?.()
+
     for (let i = 0; i < P('game.backPressCount'); i++) {
+        if (driver.isStopped && driver.isStopped()) return
         await driver.press(KeyCode.BACK)
-        await driver.sleep(1, { compensate: false })
+        await driver.sleep(0.6, { compensate: false })
+    }
+    await _tapAnchor(driver, UI_ANCHORS.quitStayButton)
+    await driver.sleep(1, { compensate: false })
+
+    let inGarden = false
+    for (let check = 0; check < 8; check++) {
+        if (driver.isStopped && driver.isStopped()) return
+        if (await haveshoponscreen(driver)) {
+            inGarden = true
+            break
+        }
+        if (check === 3) {
+            await backToGame(driver)
+        } else {
+            await driver.sleep(1, { compensate: false })
+        }
     }
 
-    await driver.tap(59.2, 62.5)
-    await driver.sleep(1, { compensate: false })
-    while (!kc) {
-        if (count > 5) {
-            if (_retryDepth < 3 && !(driver.isStopped && driver.isStopped())) {
-                return await openGame(driver, _retryDepth + 1)
-            }
-            throw new Error('openGame: game failed to load (shopGem not found)')
+    if (!inGarden) {
+        if (_retryDepth < 3 && !(driver.isStopped && driver.isStopped())) {
+            return await openGame(driver, _retryDepth + 1)
         }
-        kc = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.shopGem), SlotPositions.p3p4)
-        count++
+        throw new Error('openGame: game failed to load (shopGem not found)')
     }
-    count = 0
-    await driver.tap(95.4, 71.7)
-    await driver.sleep(1, { compensate: false })
-    await driver.press(KeyCode.BACK)
-    await driver.sleep(1, { compensate: false })
-    await driver.tap(95.4, 64.0)
-    await driver.sleep(1, { compensate: false })
-    await driver.press(KeyCode.BACK)
+
     await backToGame(driver)
-    driver.currentFloor = 0
+    _resetFloorTracking(driver)
 }
 
 const openChests = async (driver, skipPrepare = false) => {
@@ -112,38 +264,44 @@ const openChests = async (driver, skipPrepare = false) => {
     if (!skipPrepare) {
         await goDownLast(driver)
     }
-    let isFound = await driver.haveItemOnScreen(_getItemPath(ItemKeys.chest), SlotPositions.moruong)
-    if (isFound) {
-        await driver.tap(37.0, 62.7)
+    const g = _getGeometry(driver)
+    const chestHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chest), SlotPositions.moruong)
+    if (chestHit) {
+        // Bong bóng rương nằm phía trên thân tàu hải tặc ~72 design px -> bấm vào thân tàu ngay dưới bong bóng
+        const bubblePx = _coordToPx(driver, chestHit)
+        const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
+        const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
+        await _tapPx(driver, shipX, shipY)
         await driver.sleep(0.2, { compensate: false })
-        await driver.tap(37.0, 62.7)
+        await _tapPx(driver, shipX, shipY)
         await driver.sleep(0.5, { compensate: false })
-        await driver.tap(26.5, 63.0)
+        await _tapAnchor(driver, UI_ANCHORS.chestTapSecondary)
         await driver.sleep(0.2, { compensate: false })
-        await driver.tap(26.5, 63.0)
+        await _tapAnchor(driver, UI_ANCHORS.chestTapSecondary)
         await driver.sleep(0.5, { compensate: false })
         for (let i = 0; i < 10; i++) {
-            await driver.tap(50.0, 56.8)
+            await _tapAnchor(driver, UI_ANCHORS.chestCollectTap)
             await driver.sleep(0.2, { compensate: false })
         }
-        //back to game
         await backToGame(driver)
     } else {
-        isFound = await driver.haveItemOnScreen(_getItemPath(ItemKeys.chest1), SlotPositions.moruong)
-        if (isFound) {
-            await driver.tap(35.0, 54.7)
+        const chestAltHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chest1), SlotPositions.moruong)
+        if (chestAltHit) {
+            const bubblePx = _coordToPx(driver, chestAltHit)
+            const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
+            const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
+            await _tapPx(driver, shipX, shipY)
             await driver.sleep(0.2, { compensate: false })
-            await driver.tap(35.0, 54.7)
+            await _tapPx(driver, shipX, shipY)
             await driver.sleep(0.5, { compensate: false })
-            await driver.tap(21.25, 65.0)
+            await _tapAnchor(driver, UI_ANCHORS.chestAltSecondary)
             await driver.sleep(0.2, { compensate: false })
-            await driver.tap(21.25, 65.0)
+            await _tapAnchor(driver, UI_ANCHORS.chestAltSecondary)
             await driver.sleep(0.5, { compensate: false })
             for (let i = 0; i < 10; i++) {
-                await driver.tap(50.0, 56.8)
+                await _tapAnchor(driver, UI_ANCHORS.chestCollectTap)
                 await driver.sleep(0.2, { compensate: false })
             }
-            //back to game
             await backToGame(driver)
         }
     }
@@ -155,30 +313,40 @@ const backToGame = async (driver) => {
         await driver.press(KeyCode.BACK)
         await driver.sleep(P('game.backToGameDelay'), { compensate: false })
     }
-    await driver.tap(57.4, 61.9)
+    await _tapAnchor(driver, UI_ANCHORS.quitStayButton)
     await driver.sleep(0.5, { compensate: false })
 }
 
 const goUp = async (driver, times = 1) => {
-    driver.currentFloor = (driver.currentFloor || 0) + times
-    for (let i = 0; i < times; i++) {
-        await driver.swipe({ x: 50, y: 50 }, { x: 50, y: 50 + P('scroll.upDistance') }, SwipeDirection.DOWN, { scaleSpeed: false })
-        await driver.sleep(P('scroll.delayBetweenSwipe'), { compensate: false })
+    const steps = Math.max(0, Math.round(Number(times) || 0))
+    const prevLogical = Math.max(0, Math.round(Number(driver.logicalFloor ?? driver.currentFloor ?? 0)))
+    const prevActual = Math.max(0, Math.round(Number(driver.actualFloor ?? prevLogical)))
+    driver.actualFloor = prevActual
+    driver.logicalFloor = prevLogical + steps
+    driver.currentFloor = driver.logicalFloor
+
+    const physicalDelta = driver.logicalFloor - driver.actualFloor
+    if (physicalDelta !== 0) {
+        await _scrollFloorsPhysical(driver, physicalDelta)
     }
-    await driver.sleep(P('scroll.delayAfterScroll'), { compensate: false })
 }
 
 const goDown = async (driver, times = 1) => {
-    driver.currentFloor = Math.max(0, (driver.currentFloor || 0) - times)
-    for (let i = 0; i < times; i++) {
-        await driver.swipe({ x: 50, y: 50 }, { x: 50, y: 50 - P('scroll.downDistance') }, SwipeDirection.UP, { scaleSpeed: false })
-        await driver.sleep(P('scroll.delayBetweenSwipe'), { compensate: false })
+    const steps = Math.max(0, Math.round(Number(times) || 0))
+    const prevLogical = Math.max(0, Math.round(Number(driver.logicalFloor ?? driver.currentFloor ?? 0)))
+    const prevActual = Math.max(0, Math.round(Number(driver.actualFloor ?? prevLogical)))
+    driver.actualFloor = prevActual
+    driver.logicalFloor = Math.max(0, prevLogical - steps)
+    driver.currentFloor = driver.logicalFloor
+
+    const physicalDelta = driver.logicalFloor - driver.actualFloor
+    if (physicalDelta !== 0) {
+        await _scrollFloorsPhysical(driver, physicalDelta)
     }
-    await driver.sleep(P('scroll.delayAfterScroll'), { compensate: false })
 }
 
 const goDownLast = async (driver) => {
-    const currentFloor = driver.currentFloor || 0
+    const currentFloor = Math.max(driver.actualFloor || 0, driver.logicalFloor || 0, driver.currentFloor || 0)
     await driver.swipe({ x: 50, y: 50 }, { x: 50, y: 50 - P('scroll.downDistance') }, SwipeDirection.UP, { scaleSpeed: false })
     await driver.sleep(P('scroll.delayBetweenSwipe'), { compensate: false })
     for (let i = 0; i < 2; i++) {
@@ -186,88 +354,115 @@ const goDownLast = async (driver) => {
         await driver.sleep(P('scroll.delayBetweenSwipe'), { compensate: false })
     }
     await driver.sleep(P('scroll.delayAfterScroll'), { compensate: false })
-    await driver.tap(50.63, 97.78)
-    
-    // Tầng 0 = 0.6s, Tầng 4 = 1.0s, Tầng 9-10 max = 1.5s (cố định như 3.1.6)
-    const sleepTime = Math.min(P('scroll.goDownLastMaxSleep'), Math.max(P('scroll.goDownLastMinSleep'), P('scroll.goDownLastMinSleep') + currentFloor * P('scroll.goDownLastPerFloor')))
+
+    let xuongDayHit = null
+    try {
+        if (typeof driver.getCoordinateItemOnScreen === 'function') {
+            xuongDayHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.goDownLast), SlotPositions.xuongday)
+        }
+    } catch (_) {
+        xuongDayHit = null
+    }
+    if (xuongDayHit) {
+        await _tapCoord(driver, xuongDayHit)
+    } else {
+        await _tapAnchor(driver, UI_ANCHORS.groundReturnButton)
+    }
+
+    const sleepTime = Math.min(
+        P('scroll.goDownLastMaxSleep'),
+        Math.max(P('scroll.goDownLastMinSleep'), P('scroll.goDownLastMinSleep') + currentFloor * P('scroll.goDownLastPerFloor'))
+    )
     await driver.sleep(sleepTime, { compensate: false })
-    driver.currentFloor = 0
+    _resetFloorTracking(driver)
 }
 
-const harvestTrees = async (driver, mutex, floor = 4, pot = 5, sukien = false) => {
-    if (mutex.value >= 1) {
-        return
+const _buildVisiblePotPointsPx = (driver, floorCount, lastFloorPot) => {
+    const floorEngine = _getFloorEngine(driver)
+    const duration = P('plant.swipeDuration')
+    const pts = []
+    for (let rowIdx = 0; rowIdx < floorCount; rowIdx++) {
+        const row = floorEngine.resolveRow(rowIdx)
+        const isLastRow = rowIdx === floorCount - 1
+        const maxPot = isLastRow ? Math.min(row.potCenters.length - 1, Math.max(0, Number(lastFloorPot))) : row.potCenters.length - 1
+        for (let i = 0; i <= maxPot; i++) {
+            pts.push({
+                duration,
+                x: row.potCenters[i].x,
+                y: row.potCenters[i].y,
+            })
+        }
     }
-    driver.setStep?.('Đang thu hoạch cây')
-    const { x, y } = DefaultBasket
-    const pointList = [{ duration: 0, x: x, y: y }]
+    return pts
+}
+
+const _harvestVisibleChunk = async (driver, mutex, chunkFloors, lastFloorPot, skipBackToGame = false) => {
+    if (mutex.value >= 1) return
+    const floorEngine = _getFloorEngine(driver)
+    const row0 = floorEngine.resolveRow(0)
+    const openerPot = row0.potCenters[0]
     const duration = P('plant.harvestSwipeDuration')
 
-    for (let i = 0; i < FirstRowSlotList.length && floor >= 1; i++) {
-        if (i > pot && floor == 1) break
-        pointList.push({
-            duration,
-            x: FirstRowSlotList[i].x,
-            y: FirstRowSlotList[i].y,
-        })
-    }
-    // 2 3
-    // floor 2
-    for (let i = 0; i < SecondRowSlotList.length && floor >= 2; i++) {
-        pointList.push({
-            duration,
-            x: SecondRowSlotList[i].x,
-            y: SecondRowSlotList[i].y,
-        })
-        if (i >= pot && floor == 2) break
-    }
-    for (let i = 0; i < ThirdRowSlotList.length && floor >= 3; i++) {
-        pointList.push({
-            duration,
-            x: ThirdRowSlotList[i].x,
-            y: ThirdRowSlotList[i].y,
-        })
-        if (i >= pot && floor == 3) break
-    }
-    for (let i = 0; i < FourthRowSlotList.length && floor >= 4; i++) {
-        pointList.push({
-            duration,
-            x: FourthRowSlotList[i].x,
-            y: FourthRowSlotList[i].y,
-        })
-        if (i >= pot && floor == 4) break
-    }
-    await driver.tap(36.8, 91.3)
+    await _tapPx(driver, openerPot.x, openerPot.y)
     await driver.sleep(P('plant.openMenuDelay'), { compensate: false })
+
     let count = 0
-    while (!(await driver.haveItemOnScreen(_getItemPath(ItemKeys.harvestBasket), SlotPositions.thuhoach))) {
+    let basketCoord = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.harvestBasket), SlotPositions.thuhoach)
+    while (!basketCoord) {
         if (count > P('plant.harvestMaxRetry')) {
             await backToGame(driver)
             if (!(await haveshoponscreen(driver))) {
-                await openGame(driver)
+                await (module.exports.openGame || openGame)(driver)
                 mutex.value = 1
                 return
             }
             break
         }
-        await driver.tap(36.8, 91.3)
+        await _tapPx(driver, openerPot.x, openerPot.y)
         await driver.sleep(P('plant.openMenuDelay'), { compensate: false })
+        basketCoord = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.harvestBasket), SlotPositions.thuhoach)
         count++
     }
-    if (count <= P('plant.harvestMaxRetry')) {
-        await driver.action(pointList)
-        if (!sukien) await backToGame(driver)
+
+    if (basketCoord && count <= P('plant.harvestMaxRetry')) {
+        const startPx = _coordToPx(driver, basketCoord)
+        const potPoints = _buildVisiblePotPointsPx(driver, chunkFloors, lastFloorPot).map((p) => ({
+            duration,
+            x: p.x,
+            y: p.y,
+        }))
+        const pointList = [{ duration: 0, x: startPx.x, y: startPx.y }, ...potPoints]
+        await _actionPx(driver, pointList)
+        if (!skipBackToGame) await backToGame(driver)
     }
 }
 
-const bugROIs = [
-    { x: 335, y: 841, w: 104, h: 70 },
-    { x: 413, y: 839, w: 98, h: 80 },
-    { x: 494, y: 842, w: 97, h: 76 },
-    { x: 564, y: 838, w: 98, h: 76 },
-    { x: 640, y: 838, w: 94, h: 82 },
-    { x: 712, y: 834, w: 106, h: 82 },
-]
+const harvestTrees = async (driver, mutex, floor = 4, pot = 5, sukien = false) => {
+    if (mutex.value >= 1) return
+    driver.setStep?.('Đang thu hoạch cây')
+
+    const startLogical = Math.max(0, Math.round(Number(driver.logicalFloor ?? driver.currentFloor ?? 0)))
+    driver.logicalFloor = startLogical
+    await _syncActualFloor(driver, startLogical)
+
+    const totalFloors = Math.max(1, Math.round(Number(floor) || 4))
+    const maxVisible = _getVisibleFloors(driver)
+    let doneFloors = 0
+
+    while (doneFloors < totalFloors) {
+        if (mutex.value >= 1 || (driver.isStopped && driver.isStopped())) return
+        const chunkFloors = Math.min(maxVisible, totalFloors - doneFloors)
+        const isLastChunk = doneFloors + chunkFloors >= totalFloors
+        const chunkPot = isLastChunk ? pot : 5
+
+        await _harvestVisibleChunk(driver, mutex, chunkFloors, chunkPot, sukien || !isLastChunk)
+        doneFloors += chunkFloors
+
+        if (doneFloors < totalFloors && mutex.value < 1 && !(driver.isStopped && driver.isStopped())) {
+            await _scrollFloorsPhysical(driver, chunkFloors)
+        }
+    }
+}
 
 const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorIndex, checkedPots) => {
     const potId = `${absoluteFloorIndex}_${potIndex}`
@@ -276,52 +471,48 @@ const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorInd
         return false
     }
 
-    const floorOffsetOnScreen = absoluteFloorIndex - startFloorIndex
-    let targetPot
-    if (floorOffsetOnScreen === 0) {
-        targetPot = FirstRowSlotList[potIndex]
-    } else if (floorOffsetOnScreen === 1) {
-        targetPot = SecondRowSlotList[potIndex]
-    } else if (floorOffsetOnScreen === 2) {
-        targetPot = ThirdRowSlotList[potIndex]
-    } else {
-        targetPot = FourthRowSlotList[potIndex]
-    }
+    const floorOffsetOnScreen = Math.max(0, Math.min(3, absoluteFloorIndex - startFloorIndex))
+    const floorEngine = _getFloorEngine(driver)
+    const row = floorEngine.resolveRow(floorOffsetOnScreen)
+    const targetPot = row.potCenters[potIndex] || row.potCenters[0]
+    const g = _getGeometry(driver)
 
-    const targetX = targetPot.x
-    const targetY = targetPot.y
+    console.log(`Đang thử bắt bọ trực tiếp tại Chậu thứ ${potIndex + 1} ở Tầng ${absoluteFloorIndex + 1} (Tọa độ: ${targetPot.x}, ${targetPot.y} px)`)
 
-    console.log(`Đang thử bắt bọ trực tiếp tại Chậu thứ ${potIndex + 1} ở Tầng ${absoluteFloorIndex + 1} (Tọa độ tap: ${targetX}, ${targetY})`)
-
-    await driver.tap(targetX, targetY)
+    await _tapPx(driver, targetPot.x, targetPot.y)
     await driver.sleep(P('bug.tapPotDelay'), { compensate: false })
+
     let votxanh = null
     for (let i = 0; i <= 2; i++) {
         votxanh = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.xanhbatbo), SlotPositions.batbo, P('bug.netMatchRate'))
         if (votxanh) break
         await driver.sleep(P('image.retryDelay'), { compensate: false })
     }
+
     if (votxanh) {
         console.log(`Đã phát hiện thấy Vợt Xanh! Tiến hành kéo vợt bắt bọ.`)
-        const pointList = [{ duration: 0, x: votxanh.x, y: votxanh.y }]
-        const duration = P('bug.netSwipeDuration')
-        pointList.push({
-            duration,
-            x: targetX + 2,
-            y: targetY - 1,
-        })
-        await driver.action(pointList)
+        const netPx = _coordToPx(driver, votxanh)
+        const offsetX = Math.round(16 * g.renderScale)
+        const offsetY = Math.round(10 * g.renderScale)
+        const pointList = [
+            { duration: 0, x: netPx.x, y: netPx.y },
+            {
+                duration: P('bug.netSwipeDuration'),
+                x: targetPot.x + offsetX,
+                y: Math.max(0, targetPot.y - offsetY),
+            },
+        ]
+        await _actionPx(driver, pointList)
         await driver.sleep(P('bug.afterNetDelay'), { compensate: false })
-        await driver.tap(94.6, 4.6)
+        await _tapAnchor(driver, UI_ANCHORS.trayDismissSafeTap)
         await driver.sleep(P('bug.closePanelDelay'), { compensate: false })
-        // Khi bắt thành công, đánh dấu chậu này đã được xử lý
         checkedPots.add(`${absoluteFloorIndex}_${potIndex}`)
         return true
     } else {
         console.log(`Chậu thứ ${potIndex + 1} không có vợt xanh, đóng bảng chọn.`)
         checkedPots.add(potId)
         await driver.sleep(P('bug.closePanelDelay'), { compensate: false })
-        await driver.tap(94.6, 4.6)
+        await _tapAnchor(driver, UI_ANCHORS.trayDismissSafeTap)
         await driver.sleep(P('bug.closePanelDelay'), { compensate: false })
         return false
     }
@@ -329,7 +520,6 @@ const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorInd
 
 const findbugonfloor = async (driver, BugKeys) => {
     driver.setStep?.('Đang bắt bọ')
-    // Chuẩn hóa và thiết lập giới hạn số lượng bắt cho từng loại bọ
     const normalizeKey = (k) => {
         if (k === 'ong' || k === 'ong-vang') return 'ong-vang'
         if (k === 'buom' || k === 'buom-hong') return 'buom-hong'
@@ -337,7 +527,7 @@ const findbugonfloor = async (driver, BugKeys) => {
         return k
     }
 
-    let limits = {}
+    const limits = {}
     if (!driver.caughtCounts) {
         driver.caughtCounts = {
             'ong-vang': 0,
@@ -345,11 +535,11 @@ const findbugonfloor = async (driver, BugKeys) => {
             'chuon-chuon': 0,
         }
     }
-    let caughtCounts = driver.caughtCounts
+    const caughtCounts = driver.caughtCounts
     let bugTypesToDetect = []
 
     if (Array.isArray(BugKeys)) {
-        for (let item of BugKeys) {
+        for (const item of BugKeys) {
             if (item && typeof item === 'object' && 'key' in item) {
                 const norm = normalizeKey(item.key)
                 limits[norm] = parseInt(item.value) || 9999
@@ -373,93 +563,76 @@ const findbugonfloor = async (driver, BugKeys) => {
     await goFriendHouse(driver, 0)
     await driver.sleep(1, { compensate: false })
 
-    // Đầu tiên lên 1 tầng để hiện tầng 1 làm đáy màn hình
+    // Lên 1 tầng để tầng 1 làm đáy màn hình
     await goUp(driver, 1)
     await driver.sleep(1, { compensate: false })
 
+    const batchSize = _getVisibleFloors(driver) // 2 cho 16:9 & 4:3, 4 cho 1:1
+    const bugStepDesignPx = Number(P('bug.floorStepDesignPx')) || 282
     let currentFloor = 1
     let totalCaught = 0
     let totalDetectedThisRun = 0
+
     while (currentFloor <= 10) {
-        // Kiểm tra xem tất cả các loại bọ muốn bắt đã đạt giới hạn chưa
-        let allLimitsReached = true
-        for (let type of bugTypesToDetect) {
-            if (caughtCounts[type] < (limits[type] || 9999)) {
-                allLimitsReached = false
-                break
-            }
-        }
+        if (driver.isStopped && driver.isStopped()) break
+
+        const allLimitsReached = bugTypesToDetect.every((type) => caughtCounts[type] >= (limits[type] || 9999))
         if (allLimitsReached) {
             console.log('Đã đạt giới hạn số lượng bắt cho tất cả các loại bọ được chỉ định. Dừng quét.')
             break
         }
 
         const baseFloor = currentFloor
-        let checkedPots = new Set()
-
-        // Lọc ra các loại bọ còn chưa bắt đủ giới hạn để truyền vào detector
-        let activeBugsForRound = bugTypesToDetect.filter((type) => caughtCounts[type] < (limits[type] || 9999))
+        const checkedPots = new Set()
+        const activeBugsForRound = bugTypesToDetect.filter((type) => caughtCounts[type] < (limits[type] || 9999))
         if (activeBugsForRound.length === 0) break
 
-        // Tầng đáy màn hình hiện tại chính là baseFloor - 1
-        let startFloorIndex = baseFloor - 1
-
-        // Xây dựng ROIs cho 4 tầng hiển thị (Dòng 1, 2, 3, 4)
-        let allROIs = []
-        for (let floorOffset = 0; floorOffset < 4; floorOffset++) {
+        const startFloorIndex = baseFloor - 1
+        const floorEngine = _getFloorEngine(driver)
+        const allROIs = []
+        for (let floorOffset = 0; floorOffset < batchSize; floorOffset++) {
             const actualFloorIndex = startFloorIndex + floorOffset
-            if (actualFloorIndex >= 10) break // Không vượt quá Tầng 10
-
-            for (let roi of bugROIs) {
-                allROIs.push({
-                    x: roi.x,
-                    y: roi.y - floorOffset * P('bug.floorRowHeight'),
-                    w: roi.w,
-                    h: roi.h,
-                    floorIndex: actualFloorIndex,
-                })
-            }
+            if (actualFloorIndex >= 10) break
+            const rowROIs = floorEngine.resolveBugROIsForRow(floorOffset, actualFloorIndex, bugStepDesignPx)
+            allROIs.push(...rowROIs)
         }
 
         if (allROIs.length === 0) break
 
-        console.log(`Đang chụp ảnh phân tích Tầng ${startFloorIndex + 1} đến ${Math.min(10, startFloorIndex + 4)}...`)
-        driver.setStep?.(`Đang bắt bọ tầng ${startFloorIndex + 1}-${Math.min(10, startFloorIndex + 4)}`)
-        let screenshots = []
+        const endFloorDisplay = Math.min(10, startFloorIndex + batchSize)
+        console.log(`Đang chụp ảnh phân tích Tầng ${startFloorIndex + 1} đến ${endFloorDisplay}...`)
+        driver.setStep?.(`Đang bắt bọ tầng ${startFloorIndex + 1}-${endFloorDisplay}`)
+
+        const screenshots = []
         const shotCount = P('bug.screenshotCount')
         for (let s = 0; s < shotCount; s++) {
             screenshots.push(await driver.screenshot())
             if (s < shotCount - 1) await driver.sleep(P('bug.screenshotInterval'), { compensate: false })
         }
 
-        let detectedBugs = await detectBugInROIs(screenshots, allROIs, activeBugsForRound, startFloorIndex)
+        const detectedBugs = await detectBugInROIs(screenshots, allROIs, activeBugsForRound, startFloorIndex)
         totalDetectedThisRun += detectedBugs.length
 
-        // Phân loại bọ theo tầng
-        let bugsOnFloor1And2 = []
-        let bugsOnFloor3And4 = []
-
-        for (let bug of detectedBugs) {
+        const bugsOnFloor1And2 = []
+        const bugsOnUpperFloors = []
+        for (const bug of detectedBugs) {
             const floorNum = bug.roi.floorIndex + 1
-            if (floorNum === baseFloor || floorNum === baseFloor + 1) {
+            if (floorNum <= baseFloor + 1) {
                 bugsOnFloor1And2.push(bug)
-            } else if (floorNum === baseFloor + 2 || floorNum === baseFloor + 3) {
-                bugsOnFloor3And4.push(bug)
+            } else {
+                bugsOnUpperFloors.push(bug)
             }
         }
 
-        // 1. Tiến hành bắt bọ ở Tầng 1 & 2 trước (đang ở vùng an toàn Dòng 1 & Dòng 2)
+        // 1. Bắt bọ trên 2 tầng đáy an toàn (Row 0 & Row 1)
         if (bugsOnFloor1And2.length > 0) {
-            console.log(`Phát hiện bọ ở Tầng ${baseFloor} hoặc ${baseFloor + 1}. Bắt bọ...`)
-            for (let bug of bugsOnFloor1And2) {
+            for (const bug of bugsOnFloor1And2) {
                 const normBugKey = normalizeKey(bug.bugKey)
-                console.log(`[Bắt bọ Debug] Tầng ${bug.roi.floorIndex + 1} - ${normBugKey}: Đã bắt = ${caughtCounts[normBugKey]}, Giới hạn = ${limits[normBugKey] || 9999}`)
                 if (caughtCounts[normBugKey] >= (limits[normBugKey] || 9999)) continue
-
                 const potId = `${bug.roi.floorIndex}_${bug.index - 1}`
                 if (checkedPots.has(potId)) continue
 
-                let success = await catchBugAtPot(driver, bug.index - 1, bug.roi.floorIndex, startFloorIndex, checkedPots)
+                const success = await catchBugAtPot(driver, bug.index - 1, bug.roi.floorIndex, startFloorIndex, checkedPots)
                 if (success) {
                     totalCaught++
                     caughtCounts[normBugKey]++
@@ -468,52 +641,38 @@ const findbugonfloor = async (driver, BugKeys) => {
             }
         }
 
-        // 2. Kiểm tra xem có bọ ở Tầng 3 hoặc Tầng 4 hay không
-        const hasBugsOnFloor3Or4 = bugsOnFloor3And4.length > 0
-
-        if (hasBugsOnFloor3Or4) {
-            // Có bọ ở tầng 3/4 -> Cuộn lên 2 tầng để đưa tầng 3/4 xuống thành Dòng 1/2 để bắt
-            console.log(`Phát hiện bọ ở Tầng ${baseFloor + 2} hoặc ${baseFloor + 3}. Cuộn lên 2 tầng để bắt...`)
+        // 2. Xử lý tầng trên nếu batchSize >= 3 (VD 4 tầng cũ hoặc người dùng bật 3 tầng)
+        const nextFloor = baseFloor + batchSize
+        if (batchSize >= 3 && bugsOnUpperFloors.length > 0) {
             await goUp(driver, 2)
             await driver.sleep(1, { compensate: false })
-
-            // Lúc này đáy màn hình mới là Tầng 3 (startFloorIndex = baseFloor + 1)
             const newStartFloorIndex = baseFloor + 1
-
-            for (let bug of bugsOnFloor3And4) {
+            for (const bug of bugsOnUpperFloors) {
                 const normBugKey = normalizeKey(bug.bugKey)
-                console.log(`[Bắt bọ Debug] Tầng ${bug.roi.floorIndex + 1} - ${normBugKey}: Đã bắt = ${caughtCounts[normBugKey]}, Giới hạn = ${limits[normBugKey] || 9999}`)
                 if (caughtCounts[normBugKey] >= (limits[normBugKey] || 9999)) continue
-
                 const potId = `${bug.roi.floorIndex}_${bug.index - 1}`
                 if (checkedPots.has(potId)) continue
 
-                let success = await catchBugAtPot(driver, bug.index - 1, bug.roi.floorIndex, newStartFloorIndex, checkedPots)
+                const success = await catchBugAtPot(driver, bug.index - 1, bug.roi.floorIndex, newStartFloorIndex, checkedPots)
                 if (success) {
                     totalCaught++
                     caughtCounts[normBugKey]++
                     stats.recordBugCaught(normBugKey, 1)
                 }
             }
-
-            // Vì đã cuộn 2 tầng để bắt bọ, nên lần tiếp theo sẽ quét từ Tầng baseFloor + 4
-            // Cần cuộn thêm 2 tầng nữa để vượt qua các tầng đã xử lý (chỉ cuộn khi chưa hoàn thành Tầng 10)
-            if (baseFloor < 7) {
-                console.log(`Hoàn thành cụm. Cuộn thêm 2 tầng để chuyển sang cụm tiếp theo...`)
-                await goUp(driver, 2)
+            const remainingStep = batchSize - 2
+            if (nextFloor <= 10 && remainingStep > 0) {
+                await goUp(driver, remainingStep)
                 await driver.sleep(1, { compensate: false })
             }
-            currentFloor = baseFloor + 4
-        } else {
-            // Không có bọ ở Tầng 3/4 -> Cuộn thẳng lên 4 tầng để chuyển sang cụm tiếp theo
-            if (baseFloor < 7) {
-                console.log(`Không có bọ ở Tầng ${baseFloor + 2} và ${baseFloor + 3}. Cuộn thẳng lên 4 tầng để quét tiếp...`)
-                await goUp(driver, 4)
-                await driver.sleep(1, { compensate: false })
-            }
-            currentFloor = baseFloor + 4
+        } else if (nextFloor <= 10) {
+            await goUp(driver, batchSize)
+            await driver.sleep(1, { compensate: false })
         }
+
+        currentFloor = nextFloor
     }
+
     if (totalCaught > 0) {
         console.log(`Đã bắt được ${totalCaught} con bọ, qua nhà bạn bè để reset bọ...`)
         await goFriendHouse(driver, 1)
@@ -524,7 +683,7 @@ const findbugonfloor = async (driver, BugKeys) => {
         console.log(`Không bắt được con bọ nào trong lượt chạy này.`)
     }
 
-    let remainingActiveBugs = bugTypesToDetect.filter((type) => caughtCounts[type] < (limits[type] || 9999))
+    const remainingActiveBugs = bugTypesToDetect.filter((type) => caughtCounts[type] < (limits[type] || 9999))
     if (remainingActiveBugs.length > 0) {
         if (driver.consecutiveEmptyBugRuns === undefined) {
             driver.consecutiveEmptyBugRuns = 0
@@ -535,7 +694,7 @@ const findbugonfloor = async (driver, BugKeys) => {
             if (driver.consecutiveEmptyBugRuns >= 10) {
                 console.log(`[Bắt bọ] Không tìm thấy bọ trong 10 lần quét liên tiếp. Tiến hành mở lại game...`)
                 driver.consecutiveEmptyBugRuns = 0
-                await openGame(driver)
+                await (module.exports.openGame || openGame)(driver)
             }
         } else {
             driver.consecutiveEmptyBugRuns = 0
@@ -551,27 +710,32 @@ const findTreeOnScreen = async (driver, treeKey, isFindNext = true) => {
     let slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong)
     let retryCount = 0
     while (!slotItem && retryCount++ < 5) {
-        isFindNext ? await driver.tap(42.2, 85.2) : await driver.tap(16.5, 84.3)
+        await _tapAnchor(driver, isFindNext ? UI_ANCHORS.seedNextArrow : UI_ANCHORS.seedPrevArrow)
         await driver.sleep(0.2, { compensate: false })
         slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong)
     }
     return slotItem
 }
-const plantTrees = async (driver, mutex, treeKey, floor = 4, pot = 5, isFindNext = true, sukien = false) => {
+
+const _plantVisibleChunk = async (driver, mutex, treeKey, chunkFloors, lastFloorPot, isFindNext = true, skipBackToGame = false) => {
     if (mutex.value >= 1) return
-    driver.setStep?.(`Đang trồng cây (${treeKey})`)
-    await driver.tap(36.8, 91.3)
+    const floorEngine = _getFloorEngine(driver)
+    const openerPot = floorEngine.resolveRow(0).potCenters[0]
+
+    await _tapPx(driver, openerPot.x, openerPot.y)
     await driver.sleep(P('plant.openMenuDelay'), { compensate: false })
+
     let slotTree = await findTreeOnScreen(driver, treeKey, isFindNext)
     if (!slotTree) {
         if (!(await haveshoponscreen(driver))) {
-            await openGame(driver)
+            await (module.exports.openGame || openGame)(driver)
             mutex.value = 1
             return
         }
-        await harvestTrees(driver, mutex)
+        await _harvestVisibleChunk(driver, mutex, chunkFloors, lastFloorPot, true)
+        if (mutex.value >= 1) return
         await driver.sleep(0.5, { compensate: false })
-        await driver.tap(36.8, 91.3)
+        await _tapPx(driver, openerPot.x, openerPot.y)
         await driver.sleep(P('plant.openMenuDelay'), { compensate: false })
         slotTree = await findTreeOnScreen(driver, treeKey, isFindNext)
         if (!slotTree) {
@@ -579,110 +743,137 @@ const plantTrees = async (driver, mutex, treeKey, floor = 4, pot = 5, isFindNext
             return
         }
     }
-    const pointList = [{ duration: 0, x: slotTree.x, y: slotTree.y }]
-    const duration = P('plant.swipeDuration')
-    // floor 1
-    for (let i = 0; i < FirstRowSlotList.length && floor >= 1; i++) {
-        if (i > pot && floor == 1) break
-        pointList.push({
-            duration,
-            x: FirstRowSlotList[i].x,
-            y: FirstRowSlotList[i].y,
-        })
-    }
-    // 2 3
-    // floor 2
-    for (let i = 0; i < SecondRowSlotList.length && floor >= 2; i++) {
-        pointList.push({
-            duration,
-            x: SecondRowSlotList[i].x,
-            y: SecondRowSlotList[i].y,
-        })
-        if (i >= pot && floor == 2) break
-    }
-    for (let i = 0; i < ThirdRowSlotList.length && floor >= 3; i++) {
-        pointList.push({
-            duration,
-            x: ThirdRowSlotList[i].x,
-            y: ThirdRowSlotList[i].y,
-        })
-        if (i >= pot && floor == 3) break
-    }
-    for (let i = 0; i < FourthRowSlotList.length && floor >= 4; i++) {
-        pointList.push({
-            duration,
-            x: FourthRowSlotList[i].x,
-            y: FourthRowSlotList[i].y,
-        })
-        if (i >= pot && floor == 4) break
-    }
+
+    const seedPx = _coordToPx(driver, slotTree)
+    const potPoints = _buildVisiblePotPointsPx(driver, chunkFloors, lastFloorPot)
+    const pointList = [{ duration: 0, x: seedPx.x, y: seedPx.y }, ...potPoints]
 
     await driver.sleep(P('plant.beforeSwipeDelay'), { compensate: false })
-    await driver.action(pointList)
-    if (!sukien) {
+    await _actionPx(driver, pointList)
+    if (!skipBackToGame) {
         await backToGame(driver)
     }
 }
-const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex) => {
-    if (mutex.value >= 1) {
-        return
+
+const plantTrees = async (driver, mutex, treeKey, floor = 4, pot = 5, isFindNext = true, sukien = false) => {
+    if (mutex.value >= 1) return
+    driver.setStep?.(`Đang trồng cây (${treeKey})`)
+
+    const startLogical = Math.max(0, Math.round(Number(driver.logicalFloor ?? driver.currentFloor ?? 0)))
+    driver.logicalFloor = startLogical
+    await _syncActualFloor(driver, startLogical)
+
+    const totalFloors = Math.max(1, Math.round(Number(floor) || 4))
+    const maxVisible = _getVisibleFloors(driver)
+    let doneFloors = 0
+
+    while (doneFloors < totalFloors) {
+        if (mutex.value >= 1 || (driver.isStopped && driver.isStopped())) return
+        const chunkFloors = Math.min(maxVisible, totalFloors - doneFloors)
+        const isLastChunk = doneFloors + chunkFloors >= totalFloors
+        const chunkPot = isLastChunk ? pot : 5
+
+        await _plantVisibleChunk(driver, mutex, treeKey, chunkFloors, chunkPot, isFindNext, sukien || !isLastChunk)
+        doneFloors += chunkFloors
+
+        if (doneFloors < totalFloors && mutex.value < 1 && !(driver.isStopped && driver.isStopped())) {
+            await _scrollFloorsPhysical(driver, chunkFloors)
+        }
     }
+}
+
+const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex) => {
+    if (mutex.value >= 1) return
     driver.setStep?.(`Đang sản xuất (tầng ${floor})`)
-    const position = { x: 26.3, y: floor === 1 ? 93.6 : 67.3 }
+
+    const startLogical = Math.max(0, Math.round(Number(driver.logicalFloor ?? driver.currentFloor ?? 0)))
+    driver.logicalFloor = startLogical
+    const maxVisible = _getVisibleFloors(driver)
+    const requestedFloorOffset = Math.max(0, Math.round(Number(floor) || 1) - 1)
+    let visibleRowIdx = requestedFloorOffset
+    if (requestedFloorOffset >= maxVisible) {
+        const extraShift = requestedFloorOffset - (maxVisible - 1)
+        await _syncActualFloor(driver, startLogical + extraShift)
+        visibleRowIdx = maxVisible - 1
+    } else {
+        await _syncActualFloor(driver, startLogical)
+    }
+
+    const floorEngine = _getFloorEngine(driver)
+    const machineRow = floorEngine.resolveRow(visibleRowIdx)
+    const machinePt = machineRow.machineCenter
+    const machineInfoPt = machineRow.machineInfoCenter
 
     for (let i = 0; i < P('make.preTapCount'); i++) {
-        await driver.tap(position.x, position.y)
+        await _tapPx(driver, machinePt.x, machinePt.y)
         await driver.sleep(P('make.preTapDelay'), { compensate: false })
     }
 
     let count = 0
-    while (!(await driver.haveItemOnScreen(_getItemPath(ItemKeys.emptyProductionSlot), SlotPositions.p3))) {
-        await driver.tap(position.x, position.y)
+    let emptySlotCoord = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptyProductionSlot), SlotPositions.sanxuat)
+    while (!emptySlotCoord) {
+        await _tapPx(driver, machinePt.x, machinePt.y)
         await driver.sleep(P('make.collectDelay'), { compensate: false })
+        emptySlotCoord = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptyProductionSlot), SlotPositions.sanxuat)
+        if (emptySlotCoord) break
         count++
         if (count > P('make.maxRetry')) {
             await backToGame(driver)
-            await driver.tap(position.x, position.y)
+            await _tapPx(driver, machinePt.x, machinePt.y)
             await driver.sleep(1, { compensate: false })
-            if (await driver.haveItemOnScreen(_getItemPath(ItemKeys.fullkho), SlotPositions.p1)) {
+            if (await driver.haveItemOnScreen(_getItemPath(ItemKeys.fullkho), SlotPositions.fullkho)) {
                 mutex.value = 1
                 await backToGame(driver)
                 break
             }
             await backToGame(driver)
             await driver.sleep(0.5, { compensate: false })
-            await driver.tap(position.x, position.y)
+            await _tapPx(driver, machinePt.x, machinePt.y)
             await driver.sleep(P('make.collectDelay'), { compensate: false })
-            if (await driver.haveItemOnScreen(_getItemPath(ItemKeys.emptyProductionSlot), SlotPositions.p3)) {
-                count = P('make.maxRetry') - 1
-                continue
+            emptySlotCoord = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptyProductionSlot), SlotPositions.sanxuat)
+            if (emptySlotCoord) {
+                break
             }
             if (!(await haveshoponscreen(driver))) {
-                await openGame(driver)
+                await (module.exports.openGame || openGame)(driver)
                 mutex.value = 1
                 return
             }
             await goDownLast(driver)
-            await goUp(driver)
+            await goUp(driver, 1)
             break
         }
     }
-    if (mutex.value >= 1) {
+    if (mutex.value >= 1 || !emptySlotCoord) {
         return
     }
-    const { x, y } = MakeSlotList[slot]
+
+    const g = _getGeometry(driver)
+    const safeSlot = Math.max(0, Math.round(Number(slot) || 0))
+    const pageIndex = Math.floor(safeSlot / UI_ANCHORS.makeSlotList.length)
+    const localSlotIndex = safeSlot % UI_ANCHORS.makeSlotList.length
+
+    for (let p = 0; p < pageIndex; p++) {
+        await _tapAnchor(driver, UI_ANCHORS.makeNextArrow)
+        await driver.sleep(0.25, { compensate: false })
+    }
+
+    const recipePt = g.resolvePointToScreen(UI_ANCHORS.makeSlotList[localSlotIndex])
+    const dropPt = g.resolvePointToScreen(UI_ANCHORS.defaultProductDrop)
+
     for (let i = 0; i < number; i++) {
-        await driver.action([
-            { duration: 0, x: x, y: y },
-            { duration: P('make.dragDuration'), x: DefaultProduct.x, y: DefaultProduct.y },
+        await _actionPx(driver, [
+            { duration: 0, x: recipePt.x, y: recipePt.y },
+            { duration: P('make.dragDuration'), x: dropPt.x, y: dropPt.y },
         ])
         await driver.sleep(P('make.delayPerItem'), { compensate: false })
     }
     await driver.sleep(P('make.afterMakeDelay'), { compensate: false })
-    // 6) Đóng panel, quay lại game
-    await driver.tap(16.0, floor === 1 ? 86.0 : 65.0)
+
+    // Mở thông tin máy & bấm nút sửa độ bền máy (đa độ phân giải), sau đó đóng panel quay lại game
+    await _tapPx(driver, machineInfoPt.x, machineInfoPt.y)
     await driver.sleep(P('make.closePanelDelay'), { compensate: false })
-    await driver.tap(73.5, 60.0)
+    await _tapAnchor(driver, UI_ANCHORS.makeRepairConfirmButton)
     await driver.sleep(P('make.closePanelDelay'), { compensate: false })
     await backToGame(driver)
 }
@@ -701,15 +892,15 @@ const _formatTappedCoord = (driver) => {
     return ` (${pt.x.toFixed(1)}%, ${pt.y.toFixed(1)}%)`
 }
 
-const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2) => {
+const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2, maxPrice = false) => {
     while (itemId) {
         if (await driver.tapItemOnScreen(_getItemPath(itemId), SlotPositions.bando)) {
             driver.appendLog?.(`[Bán hàng] Bán ${itemId}${_formatTappedCoord(driver)}`)
-            await _sell(driver, isAds)
+            await _sell(driver, isAds, maxPrice)
             const currentOption = _getItemOption(items, itemId, option)
             if (currentOption == SellItemOptions.other) {
                 await driver.sleep(0.3, { compensate: false })
-                await driver.tap(49.7, 60.4)
+                await _tapAnchor(driver, UI_ANCHORS.sellOtherConfirmButton)
             }
             mutex2.value++
             return _getItemId(items)
@@ -724,25 +915,29 @@ const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2) =
     return null
 }
 
-const sellItems = async (driver, option, items, mutex, mutex2, removeItems = false, isAds = true, loop = true, skipPrepare = false, _retryDepth = 0) => {
+const sellItems = async (driver, option, items, mutex, mutex2, removeItems = false, isAds = true, loop = true, skipPrepareOrOpts = false, _retryDepth = 0) => {
     if (!Array.isArray(items) || items.length === 0) {
         return
     }
+    const skipPrepare = typeof skipPrepareOrOpts === 'object' && skipPrepareOrOpts !== null
+        ? Boolean(skipPrepareOrOpts.skipPrepare)
+        : Boolean(skipPrepareOrOpts)
+    const maxPrice = typeof skipPrepareOrOpts === 'object' && skipPrepareOrOpts !== null
+        ? Boolean(skipPrepareOrOpts.maxPrice)
+        : false
     driver.setStep?.('Đang bán hàng')
-    const { x: option_x, y: option_y } = SellOptions[option]
     if (!skipPrepare) {
         await backToGame(driver)
         await goDownLast(driver)
         await driver.sleep(0.2, { compensate: false })
     }
-    // open
-    await driver.tap(64.3, 85.5)
+    await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
     await driver.sleep(P('sell.openShopDelay'), { compensate: false })
 
     await _scrollShopToStart(driver)
     let itemId = _getItemId(items)
-    let count = 0,
-        cnt = mutex2.value
+    let count = 0
+    let cnt = mutex2.value
     let activeOption = null
     const stallState = {
         lastSaleTime: Date.now(),
@@ -751,21 +946,20 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
     }
     while (itemId) {
         if (driver.isStopped && driver.isStopped()) break
-        var soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
+        const soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
         if (soldSlot !== null) {
-            await driver.tap(soldSlot.x, soldSlot.y)
+            await _tapCoord(driver, soldSlot)
             await driver.sleep(0.1, { compensate: false })
-            await driver.tap(soldSlot.x, soldSlot.y)
+            await _tapCoord(driver, soldSlot)
             await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
             const currentOption = _getItemOption(items, itemId, option)
             if (activeOption !== currentOption) {
-                const { x: opt_x, y: opt_y } = SellOptions[currentOption]
-                await driver.tap(opt_x, opt_y)
+                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                 activeOption = currentOption
             }
             const beforeSold = mutex2.value
-            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2)
+            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
             if (mutex2.value > beforeSold) {
                 stallState.lastSaleTime = Date.now()
                 stallState.emptyCycles = 0
@@ -774,19 +968,18 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
             continue
         }
 
-        var emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
+        const emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
         if (emptySlot != null) {
-            await driver.tap(emptySlot.x, emptySlot.y)
+            await _tapCoord(driver, emptySlot)
             await driver.sleep(P('sell.emptySlotDelay'), { compensate: false })
             const currentOption = _getItemOption(items, itemId, option)
             if (activeOption !== currentOption) {
-                const { x: opt_x, y: opt_y } = SellOptions[currentOption]
-                await driver.tap(opt_x, opt_y)
+                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                 activeOption = currentOption
             }
             const beforeSold = mutex2.value
-            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2)
+            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
             if (mutex2.value > beforeSold) {
                 stallState.lastSaleTime = Date.now()
                 stallState.emptyCycles = 0
@@ -794,25 +987,28 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
             if (!itemId) break
             continue
         }
-        // click ads
+
         if (isAds) {
             if (cnt == mutex2.value) {
-                var chuaqc = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chuaqc))
+                const chuaqc = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chuaqc), SlotPositions.quayhang)
                 if (chuaqc) {
-                    await driver.tap(chuaqc.x, chuaqc.y)
+                    await _tapCoord(driver, chuaqc)
                     await driver.sleep(0.5, { compensate: false })
-                    await driver.tap(50.0, 70.1)
+                    await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostConfirmButton)
                     await driver.sleep(0.5, { compensate: false })
-                    await driver.tap(60.5, 30.3)
+                    await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostCloseButton)
                 }
                 cnt--
             }
         }
         await driver.sleep(0.2, { compensate: false })
         if (count < 2) {
-            await driver.action([
-                { duration: 0, x: 74.4, y: 54.9 },
-                { duration: P('sell.scrollBackDuration'), x: 23.8, y: 54.9 },
+            const g = _getGeometry(driver)
+            const sStart = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftStart)
+            const sEnd = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftEnd)
+            await _actionPx(driver, [
+                { duration: 0, x: sStart.x, y: sStart.y },
+                { duration: P('sell.scrollBackDuration'), x: sEnd.x, y: sEnd.y },
             ])
         }
 
@@ -828,36 +1024,34 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                         await driver.sleep(0.3, { compensate: false })
                         await driver.tapItemOnScreen(_getItemPath(ItemKeys.dongy2), SlotPositions.quayhang)
                         await driver.sleep(0.2, { compensate: false })
-                        var soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
-                        if (soldSlot !== null) {
-                            await driver.tap(soldSlot.x, soldSlot.y)
+                        const soldSlot2 = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
+                        if (soldSlot2 !== null) {
+                            await _tapCoord(driver, soldSlot2)
                             await driver.sleep(0.1, { compensate: false })
-                            await driver.tap(soldSlot.x, soldSlot.y)
+                            await _tapCoord(driver, soldSlot2)
                             await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
                             const currentOption = _getItemOption(items, itemId, option)
                             if (activeOption !== currentOption) {
-                                const { x: opt_x, y: opt_y } = SellOptions[currentOption]
-                                await driver.tap(opt_x, opt_y)
+                                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
                                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                                 activeOption = currentOption
                             }
-                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2)
+                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
                             if (!itemId) break
                             continue
                         }
 
-                        var emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
-                        if (emptySlot != null) {
-                            await driver.tap(emptySlot.x, emptySlot.y)
+                        const emptySlot2 = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
+                        if (emptySlot2 != null) {
+                            await _tapCoord(driver, emptySlot2)
                             await driver.sleep(P('sell.emptySlotDelay'), { compensate: false })
                             const currentOption = _getItemOption(items, itemId, option)
                             if (activeOption !== currentOption) {
-                                const { x: opt_x, y: opt_y } = SellOptions[currentOption]
-                                await driver.tap(opt_x, opt_y)
+                                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
                                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                                 activeOption = currentOption
                             }
-                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2)
+                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
                             if (!itemId) break
                             continue
                         }
@@ -867,7 +1061,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                             await driver.press(KeyCode.BACK)
                         } else {
                             await backToGame(driver)
-                            await driver.tap(66.25, 83.7)
+                            await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
                             await driver.sleep(P('sell.openShopDelay'), { compensate: false })
                         }
                         break
@@ -876,7 +1070,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
             } else if (!loop) {
                 stallState.emptyCycles++
                 const recovery = await _recoverStaleShop(driver, stallState, {
-                    shopTap: { x: 64.3, y: 85.5 },
+                    shopAnchor: UI_ANCHORS.sellStallOpenButton,
                     scrollStart: true,
                 })
                 if (recovery === 'stopped' || recovery === 'max_restarts') {
@@ -894,7 +1088,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                 continue
             }
             if (mutex.value == 1 && _retryDepth < 3 && !(driver.isStopped && driver.isStopped())) {
-                return await sellItems(driver, option, items, mutex, mutex2, removeItems, isAds, loop, skipPrepare, _retryDepth + 1)
+                return await sellItems(driver, option, items, mutex, mutex2, removeItems, isAds, loop, skipPrepareOrOpts, _retryDepth + 1)
             }
             break
         }
@@ -904,16 +1098,20 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
     driver.accumulatedDelay = 0
 }
 
-const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false) => {
+const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, maxPriceOrOpts = false) => {
+    const maxPrice = typeof maxPriceOrOpts === 'object' && maxPriceOrOpts !== null
+        ? Boolean(maxPriceOrOpts.maxPrice)
+        : Boolean(maxPriceOrOpts)
     driver.setStep?.(`Đang bán đồ sự kiện (${itemKey})`)
     await backToGame(driver)
     await goDownLast(driver)
-    const { x: option_x, y: option_y } = SellOptions[SellItemOptions.events] // event item
-    // open
-    await driver.tap(66.25, 83.7)
+    const eventTabAnchor = UI_ANCHORS.sellOptions[SellItemOptions.events]
+
+    await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
     await driver.sleep(P('sell.openShopDelay'), { compensate: false })
-    let count = 0,
-        cnt = 0
+
+    let count = 0
+    let cnt = 0
     const stallState = {
         lastSaleTime: Date.now(),
         emptyCycles: 0,
@@ -921,18 +1119,18 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false) =
     }
     while (cnt < quantity) {
         if (driver.isStopped && driver.isStopped()) break
-        var soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
+        const soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
         if (soldSlot !== null) {
-            await driver.tap(soldSlot.x, soldSlot.y)
+            await _tapCoord(driver, soldSlot)
             await driver.sleep(0.1, { compensate: false })
-            await driver.tap(soldSlot.x, soldSlot.y)
+            await _tapCoord(driver, soldSlot)
             await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
-            await driver.tap(option_x, option_y)
+            await _tapAnchor(driver, eventTabAnchor)
             await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
             const eventItemSlot = await driver.tapItemOnScreen(_getItemPath(itemKey), SlotPositions.bando)
             if (eventItemSlot) {
                 driver.appendLog?.(`[Bán sự kiện] Bán ${itemKey}${_formatTappedCoord(driver)}`)
-                await _sell(driver, isAds)
+                await _sell(driver, isAds, maxPrice)
                 cnt++
                 stallState.lastSaleTime = Date.now()
                 stallState.emptyCycles = 0
@@ -942,17 +1140,16 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false) =
                 continue
             }
         }
-        var emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
+        const emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
         if (emptySlot != null) {
-            //count++
-            await driver.tap(emptySlot.x, emptySlot.y)
+            await _tapCoord(driver, emptySlot)
             await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
-            await driver.tap(option_x, option_y)
+            await _tapAnchor(driver, eventTabAnchor)
             await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
             const eventItemSlot1 = await driver.tapItemOnScreen(_getItemPath(itemKey), SlotPositions.bando)
             if (eventItemSlot1) {
                 driver.appendLog?.(`[Bán sự kiện] Bán ${itemKey}${_formatTappedCoord(driver)}`)
-                await _sell(driver, isAds)
+                await _sell(driver, isAds, maxPrice)
                 cnt++
                 stallState.lastSaleTime = Date.now()
                 stallState.emptyCycles = 0
@@ -963,20 +1160,23 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false) =
             }
         }
         if (isAds && count == 0) {
-            const chuaqc = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chuaqc))
+            const chuaqc = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chuaqc), SlotPositions.quayhang)
             if (chuaqc) {
-                await driver.tap(chuaqc.x, chuaqc.y)
+                await _tapCoord(driver, chuaqc)
                 await driver.sleep(0.5, { compensate: false })
-                await driver.tap(50.0, 73.4)
+                await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostConfirmButton)
                 await driver.sleep(0.5, { compensate: false })
-                await driver.tap(62.5, 27.0)
+                await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostCloseButton)
             }
         }
         await driver.sleep(0.2, { compensate: false })
         if (count < 2) {
-            await driver.action([
-                { duration: 0, x: 80, y: 58.1 },
-                { duration: P('sell.eventScrollDuration'), x: 20.875, y: 58.1 },
+            const g = _getGeometry(driver)
+            const sStart = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftStart)
+            const sEnd = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftEnd)
+            await _actionPx(driver, [
+                { duration: 0, x: sStart.x, y: sStart.y },
+                { duration: P('sell.eventScrollDuration'), x: sEnd.x, y: sEnd.y },
             ])
         }
         await driver.sleep(P('sell.afterScrollDelay'), { compensate: false })
@@ -984,14 +1184,14 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false) =
         if (count > 2) {
             stallState.emptyCycles++
             const recovery = await _recoverStaleShop(driver, stallState, {
-                shopTap: { x: 66.25, y: 83.7 },
+                shopAnchor: UI_ANCHORS.sellStallOpenButton,
                 scrollStart: false,
             })
             if (recovery === 'stopped' || recovery === 'max_restarts') {
                 break
             }
             if (recovery === 'waited') {
-                const ok = await _reopenShop(driver, { x: 66.25, y: 83.7 }, false)
+                const ok = await _reopenShop(driver, UI_ANCHORS.sellStallOpenButton, false)
                 if (!ok) break
             }
             count = 0
@@ -1004,57 +1204,62 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false) =
 }
 
 const buy8SlotItem = async (driver) => {
-    // open
-    await driver.tap(64.3, 85.5)
+    await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
     await driver.sleep(0.3, { compensate: false })
 
     let count = 2
     while (count-- > 0) {
-        for (let i = 0; i < SellSlotList.length; i++) {
-            const slot = SellSlotList[i]
-            // double tap on slot for buy
-            await driver.tap(slot.x, slot.y)
+        for (let i = 0; i < UI_ANCHORS.sellSlotList.length; i++) {
+            await _tapAnchor(driver, UI_ANCHORS.sellSlotList[i])
         }
     }
-    await driver.tap(50.63, 97.78)
+    await _tapAnchor(driver, UI_ANCHORS.groundReturnButton)
     await driver.sleep(0.7, { compensate: false })
 }
 
 const goFriendHouse = async (driver, index) => {
-    const { x, y } = FriendHouseList[index]
+    const idx = Math.max(0, Math.min(UI_ANCHORS.friendHouseList.length - 1, Number(index) || 0))
     await driver.tapItemOnScreen(_getItemPath(ItemKeys.friendHouse), SlotPositions.p3p4)
     await driver.sleep(0.5, { compensate: false })
-    await driver.tap(x, y)
+    await _tapAnchor(driver, UI_ANCHORS.friendHouseList[idx])
     await driver.sleep(P('game.friendVisitDelay'), { compensate: false })
+    _resetFloorTracking(driver)
 }
 
 const goMyHouse = async (driver) => {
     await driver.tapItemOnScreen(_getItemPath(ItemKeys.myHouse), SlotPositions.p3p4)
     await driver.sleep(P('game.friendVisitDelay'), { compensate: false })
+    _resetFloorTracking(driver)
 }
 
 const makeEvents = async (driver) => {
     if (await driver.tapItemOnScreen(_getItemPath(ItemKeys.livestockEvents), SlotPositions.p4)) {
         await driver.sleep(2, { compensate: false })
+        const g = _getGeometry(driver)
+        const swipeStart = g.resolvePointToScreen(UI_ANCHORS.makeEventsSwipeStart)
+        const swipeEnd = g.resolvePointToScreen(UI_ANCHORS.makeEventsSwipeEnd)
+        const dragStart = g.resolvePointToScreen(UI_ANCHORS.makeEventsDragStart)
+        const dragEnd = g.resolvePointToScreen(UI_ANCHORS.makeEventsDragEnd)
+
         for (let i = 0; i < 5; i++) {
-            await driver.tap(41.0, 94.8)
+            await _tapAnchor(driver, UI_ANCHORS.makeEventsBottomTap)
             await driver.sleep(1, { compensate: false })
         }
         for (let i = 0; i < 2; i++) {
-            await driver.action([
-                { duration: 0, x: 14.75, y: 54.9 },
-                { duration: 200, x: 78.75, y: 54.9 },
+            await _actionPx(driver, [
+                { duration: 0, x: swipeStart.x, y: swipeStart.y },
+                { duration: 200, x: swipeEnd.x, y: swipeEnd.y },
             ])
         }
         await driver.sleep(1, { compensate: false })
         for (let i = 0; i < 5; i++) {
-            await driver.tap(31.0, 60.8)
+            await _tapAnchor(driver, UI_ANCHORS.makeEventsItemTap)
             await driver.sleep(1, { compensate: false })
         }
         for (let i = 0; i < 3; i++) {
-            await driver.action([
-                { duration: 0, x: 42.0, y: 38.7 },
-                { duration: 100, x: 23.1, y: 55.8 },
+            await _actionPx(driver, [
+                { duration: 0, x: dragStart.x, y: dragStart.y },
+                { duration: 100, x: dragEnd.x, y: dragEnd.y },
             ])
             await driver.sleep(1, { compensate: false })
         }
@@ -1065,8 +1270,13 @@ const makeEvents = async (driver) => {
 }
 
 const haveshoponscreen = async (driver) => {
-    let check = await driver.haveItemOnScreen(_getItemPath(ItemKeys.shopGem), SlotPositions.p3p4)
-    return check
+    const primary = await driver.haveItemOnScreen(_getItemPath(ItemKeys.shopGem), SlotPositions.p3p4)
+    if (primary) return true
+    const shopBtnPath = _getItemPath(ItemKeys.shopButton)
+    if (shopBtnPath && fs.existsSync(shopBtnPath)) {
+        return await driver.haveItemOnScreen(shopBtnPath, SlotPositions.p3p4)
+    }
+    return false
 }
 
 let pythonSpawnPromise = null
@@ -1074,9 +1284,7 @@ let pythonSpawnPromise = null
 const ensurePythonServer = async () => {
     const http = require('http')
     const { spawn } = require('child_process')
-    const { resolve } = require('path')
 
-    // Check if it's already alive
     const pingServer = () =>
         new Promise((resolvePing) => {
             const req = http
@@ -1097,25 +1305,20 @@ const ensurePythonServer = async () => {
         console.error('Lỗi khi ping AI server:', e)
     }
 
-    // Khoá luồng để nhiều giả lập không gọi đẻ nhánh Python cùng lúc
     if (!pythonSpawnPromise) {
         pythonSpawnPromise = new Promise(async (resolvePromise) => {
             try {
                 console.log('\n[Tiết kiệm RAM] OCR Server đang tắt. Bắt đầu tự động nạp AI ngầm...')
                 const rootDir = resolve(__dirname, '../../../../')
-
-                const fs = require('fs')
-
-                // Ưu tiên 1: ocr_server.exe (PyInstaller - không cần Python)
                 const exePath = resolve(rootDir, 'ai_server', 'ocr_server', 'ocr_server.exe')
 
-                let spawnCmd, spawnArgs
+                let spawnCmd
+                let spawnArgs
                 if (fs.existsSync(exePath)) {
                     spawnCmd = exePath
                     spawnArgs = []
                     console.log(`[AI] Sử dụng EXE: ${exePath}`)
                 } else {
-                    // Fallback: python script
                     const pyScript = resolve(__dirname, '../../utils/ocr_server.py')
                     const portablePython = resolve(rootDir, 'python_portable', 'python.exe')
                     const venvPython = resolve(rootDir, '.venv', 'Scripts', 'python.exe')
@@ -1136,11 +1339,12 @@ const ensurePythonServer = async () => {
                     child.unref()
                 } finally {
                     if (outLog !== null) {
-                        try { fs.closeSync(outLog) } catch (_) {}
+                        try {
+                            fs.closeSync(outLog)
+                        } catch (_) {}
                     }
                 }
 
-                // Đợi cho PyTorch nạp xong vào RAM (Bản EXE thường chậm hơn ở lần đầu)
                 const waitLoops = P('ocr.startupWaitLoops')
                 for (let i = 0; i < waitLoops; i++) {
                     await new Promise((r) => setTimeout(r, 1000))
@@ -1164,8 +1368,7 @@ const ensurePythonServer = async () => {
     }
 
     try {
-        const result = await pythonSpawnPromise
-        return result
+        return await pythonSpawnPromise
     } catch (err) {
         console.error('Lỗi trong quá trình chạy pythonSpawnPromise:', err)
         pythonSpawnPromise = null
@@ -1175,16 +1378,16 @@ const ensurePythonServer = async () => {
 
 const shutdownPythonServer = async () => {
     const http = require('http')
-    return new Promise((resolve) => {
+    return new Promise((resolveDone) => {
         const req = http
-            .get('http://127.0.0.1:5000/exit', (res) => {
+            .get('http://127.0.0.1:5000/exit', () => {
                 console.log('\n[Tiết kiệm RAM] Đã gửi lệnh tự huỷ tới Máy chủ AI thành công.')
-                resolve(true)
+                resolveDone(true)
             })
-            .on('error', () => resolve(true)) // Lỗi báo máy chủ đã tắt, cũng tính là true
+            .on('error', () => resolveDone(true))
         req.setTimeout(2000, () => {
             req.destroy()
-            resolve(true)
+            resolveDone(true)
         })
     })
 }
@@ -1199,27 +1402,29 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
             await driver.sleep(0.5, { compensate: false })
         }
         if (!panelAlreadyOpen) {
-            await driver.tap(80, 84.4)
+            await _tapAnchor(driver, UI_ANCHORS.warehouseOpenButton)
             await driver.sleep(0.5, { compensate: false })
         }
         if (type == 1) {
-            await driver.tap(44.8, 37.3)
+            await _tapAnchor(driver, UI_ANCHORS.warehouseTab1)
             await driver.sleep(1, { compensate: false })
         }
         if (type == 2) {
-            await driver.tap(44.8, 44.3)
+            await _tapAnchor(driver, UI_ANCHORS.warehouseTab2)
             await driver.sleep(1, { compensate: false })
         }
         const screenshotDataRaw = await driver.screenshot()
-        // Đảm bảo ép chuẩn Base64 String
-        const screenshotBase64 = typeof screenshotDataRaw === 'string' ? screenshotDataRaw : Buffer.isBuffer(screenshotDataRaw) ? screenshotDataRaw.toString('base64') : screenshotDataRaw.value || ''
+        const screenshotBase64 = typeof screenshotDataRaw === 'string'
+            ? screenshotDataRaw
+            : Buffer.isBuffer(screenshotDataRaw)
+                ? screenshotDataRaw.toString('base64')
+                : screenshotDataRaw.value || ''
 
-        // Gửi dữ liệu ảnh trực tiếp qua RAM để tối ưu hóa CPU và giảm độ trễ ghi ổ cứng
+        const g = _getGeometry(driver)
+        const ocrRect = g.resolveRegionToScreen(ROI_ANCHORS.readkho)
 
-        // Đảm bảo Máy chủ AI đang chạy, nếu tắt thì đánh thức nó dậy (nếu chưa gọi)
         await ensurePythonServer()
 
-        // Gọi API sang Máy chủ Python EasyOCR nền tảng (cổng 5000)
         const http = require('http')
         let numbersStr = ''
         try {
@@ -1262,12 +1467,17 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
                     rejectPromise(new Error('Timeout kết nối Python OCR Server'))
                 })
 
-                // Vận chuyển đường cao tốc (Gửi mảng Byte Base64 trong 0.01 giây bằng RAM)
                 req.write(
                     JSON.stringify({
                         image_base64: screenshotBase64,
                         type: type,
                         device_id: driver.deviceId || 'unknown',
+                        crop_rect: {
+                            x: ocrRect.left,
+                            y: ocrRect.top,
+                            w: ocrRect.width,
+                            h: ocrRect.height,
+                        },
                     })
                 )
                 req.end()
@@ -1279,45 +1489,35 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
 
         console.log(`[OCR RAW] Kho ${type}: "${numbersStr}"`)
 
-        // Bóc tách logic
-        let rawData = numbersStr.replace(/[^0-9\s/]/g, '').trim()
-
-        // =====================================================================
-        // BƯỚC 1: TÌM DENOMINATOR (MẪU SỐ / MAX) MỘT CÁCH THÔNG MINH
-        // =====================================================================
+        const rawData = numbersStr.replace(/[^0-9\s/]/g, '').trim()
         let denominator = null
+        let denominatorFreq = 0
 
         if (rawData.includes('/')) {
-            // Tìm tất cả các cụm số đứng ngay sau dấu '/'
-            let slashParts = rawData.split('/')
-            let candidates = []
-
+            const slashParts = rawData.split('/')
+            const candidates = []
             for (let i = 1; i < slashParts.length; i++) {
-                let afterSlash = slashParts[i].trim().split(/\s+/)[0] // Lấy token đầu tiên sau dấu /
+                const afterSlash = slashParts[i].trim().split(/\s+/)[0]
                 if (afterSlash) candidates.push(afterSlash)
             }
-
-            // Tìm cụm xuất hiện nhiều nhất và ngắn nhất (để loại bỏ phần dính)
             if (candidates.length > 0) {
-                let freqs = {}
+                const freqs = {}
                 let maxFreq = 0
-                for (let c of candidates) {
+                for (const c of candidates) {
                     freqs[c] = (freqs[c] || 0) + 1
                     if (freqs[c] > maxFreq) maxFreq = freqs[c]
                 }
-
-                let frequentCandidates = candidates.filter((c) => freqs[c] === maxFreq)
-                // Trong các số xuất hiện nhiều nhất, lấy số ngắn nhất (VD: giữa '114104' và '114' -> Lấy '114')
+                const frequentCandidates = candidates.filter((c) => freqs[c] === maxFreq)
                 denominator = frequentCandidates.reduce((a, b) => (a.length <= b.length ? a : b))
+                denominatorFreq = maxFreq
             }
         }
 
-        // Fallback: Không có dấu '/', tìm hậu tố chung (VD: "8277 3977" -> "77")
         if (!denominator) {
-            let chunks = rawData.split(/\s+/).filter((c) => c.length > 1)
+            const chunks = rawData.split(/\s+/).filter((c) => c.length > 1)
             if (chunks.length > 1) {
                 let suffix = ''
-                let minLen = Math.min(...chunks.map((c) => c.length))
+                const minLen = Math.min(...chunks.map((c) => c.length))
                 for (let i = 1; i <= minLen; i++) {
                     const char0 = chunks[0][chunks[0].length - i]
                     if (chunks.every((c) => c[c.length - i] === char0)) {
@@ -1330,25 +1530,17 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
             }
         }
 
-        // =====================================================================
-        // BƯỚC 2: TÁCH SỐ DÍNH LIỀN BẰNG CÁCH TRẢI PHẲNG (FLATTENING)
-        // =====================================================================
-        // Thêm khoảng trắng quanh '/' để tách nó ra thành 1 token độc lập
-        let spacedData = rawData.replace(/\//g, ' / ')
-        let initialTokens = spacedData.split(/\s+/).filter((c) => c)
+        const spacedData = rawData.replace(/\//g, ' / ')
+        const initialTokens = spacedData.split(/\s+/).filter((c) => c)
 
-        let expandedTokens = []
-        for (let token of initialTokens) {
-            if (token === '/') continue // Lọc bỏ dấu '/', ta chỉ lấy các con số
-
+        const expandedTokens = []
+        for (const token of initialTokens) {
+            if (token === '/') continue
             if (denominator && token !== denominator) {
-                // Trường hợp 1: "114104" -> tách thành "114" (max) và "104" (current tiếp theo)
                 if (token.startsWith(denominator) && token.length > denominator.length) {
                     expandedTokens.push(denominator)
                     expandedTokens.push(token.slice(denominator.length))
-                }
-                // Trường hợp 2: "8277" -> tách thành "82" (current) và "77" (max)
-                else if (token.endsWith(denominator) && token.length > denominator.length) {
+                } else if (token.endsWith(denominator) && token.length > denominator.length) {
                     expandedTokens.push(token.slice(0, token.length - denominator.length))
                     expandedTokens.push(denominator)
                 } else {
@@ -1359,36 +1551,27 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
             }
         }
 
-        // Lúc này expandedTokens là một mảng xen kẽ hoàn hảo: [current, max, current, max...]
-        // VD: [10, 114, 104, 114, 133, 114]
-
-        // =====================================================================
-        // BƯỚC 3: ÁP DỤNG LUẬT SỬA LỖI OCR CHO TỪNG CẶP
-        // =====================================================================
         const results = []
         for (let i = 0; i < expandedTokens.length; i += 2) {
             let current = expandedTokens[i]
-            // Nếu token cuối bị khuyết max, mượn lại denominator
             let max = expandedTokens[i + 1] || denominator || '0'
-
-            // Luật 1: Vì số 0 đứng đầu nên 01 chỉ lấy số 0
+            // Cả 3 vật phẩm nâng kho luôn có chung 1 mẫu số max -> sửa lỗi OCR nhầm 1 chữ số (VD: 92/17 -> 92/77)
+            if (denominator && denominatorFreq >= 2 && max !== denominator) {
+                max = denominator
+            }
             if (current.startsWith('0') && current.length > 1) {
                 current = '0'
             }
-
             if (!current) current = '0'
             if (!max) max = '0'
-
-            // Luật 2: Sửa lỗi current quá lớn
             while (current.length >= 2 && parseInt(current) >= parseInt(max) + 50 && parseInt(max) > 0) {
                 if (parseInt(current) / parseInt(max) <= 2) {
-                    current = (parseInt(max) + 50).toString() // Quan trọng: Phải chuyển lại thành String
+                    current = (parseInt(max) + 50).toString()
                     break
                 } else {
                     current = current.slice(0, -1)
                 }
             }
-
             results.push(`${current} ${max}`)
         }
 
@@ -1413,7 +1596,6 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
 
         console.log(`[OCR CLEAN] Output: "${parsedNumbers}"`)
 
-        // Xuất file chính thức ghi đè dạng "x y a b c d"
         const dir = resolve(__dirname, `../../../../data_kho`)
         if (!fs.existsSync(dir)) {
             fs.mkdirSync(dir, { recursive: true })
@@ -1445,8 +1627,6 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
     } = gameOptions
 
     if (!giaoHangCu) return
-
-    // Vòng loopIndex = 0 luôn chạy. Các vòng tiếp theo chạy nếu loopIndex chia hết cho giaoHangCuFrequency.
     if (loopIndex % giaoHangCuFrequency !== 0) return
 
     console.log(`[Giao hàng cú] Bắt đầu chạy ở chu kỳ ${loopIndex}...`)
@@ -1458,160 +1638,132 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
         await driver.sleep(1, { compensate: false })
     }
 
-    console.log(`[Giao hàng cú] Mở giao diện giao hàng cú tại tọa độ (95.5, 4.6)...`)
-    await driver.tap(95.5, 4.6)
+    await _tapAnchor(driver, UI_ANCHORS.owlOpenButton)
     await driver.sleep(1.5, { compensate: false })
 
-    // 1. Trường hợp người dùng chọn đơn hàng hằng ngày (Free/Kim cương)
-    // 1. Trường hợp người dùng chọn đơn hàng hằng ngày FREE
+    // 1. Đơn hàng hằng ngày FREE
     if (giaoHangCuDailyFree) {
         console.log(`[Giao hàng cú] Đang xử lý đơn hàng hằng ngày FREE...`)
         let limitCount = 0
         while (limitCount++ < 6) {
-            let tichXanhTim = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcTichXanhTim), 'giaohangcu')
+            const tichXanhTim = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcTichXanhTim), SlotPositions.giaohangcu)
             if (!tichXanhTim) {
-                console.log(`[Giao hàng cú] Đang tìm lại tích xanh tím (FREE)`)
                 await driver.sleep(0.1, { compensate: false })
                 continue
-            } else {
-                console.log(`[Giao hàng cú] Đã tìm thấy tích xanh tím (FREE). Tiến hành tap...`)
-                await driver.tap(tichXanhTim.x, tichXanhTim.y)
-                await driver.sleep(0.8, { compensate: false })
             }
+            await _tapCoord(driver, tichXanhTim)
+            await driver.sleep(0.8, { compensate: false })
 
-            let btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), 'kimcuongcu')
+            const btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
             if (!btnGiao) {
-                let btnBan = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcBan), 'kimcuongcu')
+                const btnBan = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcBan), SlotPositions.kimcuongcu)
                 if (btnBan) {
-                    console.log(`[Giao hàng cú] Chưa có nút Giao, nhấn nút Bán tại (${btnBan.x}, ${btnBan.y})...`)
-                    await driver.tap(btnBan.x, btnBan.y)
+                    await _tapCoord(driver, btnBan)
                     await driver.sleep(0.5, { compensate: false })
-
-                    let loopghc = false
                     let retryCount = 0
                     let delivered = false
-                    while (!loopghc && retryCount++ < 20) {
-                        let giaoHang = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), 'kimcuongcu')
+                    while (retryCount++ < 20) {
+                        const giaoHang = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
                         if (giaoHang) {
-                            loopghc = true
                             delivered = true
-                            console.log(`[Giao hàng cú] Phát hiện nút Giao, tiến hành tap tại (${giaoHang.x}, ${giaoHang.y})...`)
-                            await driver.tap(giaoHang.x, giaoHang.y)
+                            await _tapCoord(driver, giaoHang)
                             await driver.sleep(1, { compensate: false })
-                        } else {
-                            await driver.sleep(0.5, { compensate: false })
+                            break
                         }
+                        await driver.sleep(0.5, { compensate: false })
                     }
                     if (delivered) continue
                 }
-                console.log(`[Giao hàng cú] Không tìm thấy nút Giao hoặc nút Bán. Dừng đơn hằng ngày FREE.`)
                 break
             } else {
-                await driver.tap(btnGiao.x, btnGiao.y)
+                await _tapCoord(driver, btnGiao)
                 await driver.sleep(1, { compensate: false })
-                console.log(`[Giao hàng cú] Đã tap giao hàng hằng ngày FREE, nghỉ 1 giây...`)
             }
         }
     }
 
-    // 1b. Trường hợp người dùng chọn đơn hàng hằng ngày bằng KIM CƯƠNG
+    // 1b. Đơn hàng hằng ngày KIM CƯƠNG
     if (giaoHangCuDailyGem) {
         console.log(`[Giao hàng cú] Đang xử lý đơn hàng hằng ngày bằng KIM CƯƠNG...`)
         let limitCount = 0
         while (limitCount++ < 18) {
-            let tichXanhTim = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcTichXanhTim), 'giaohangcu')
+            const tichXanhTim = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcTichXanhTim), SlotPositions.giaohangcu)
             if (!tichXanhTim) {
-                console.log(`[Giao hàng cú] Đang tìm lại tích xanh tím (GEM)`)
                 await driver.sleep(0.1, { compensate: false })
                 continue
-            } else {
-                console.log(`[Giao hàng cú] Đã tìm thấy tích xanh tím (GEM). Tiến hành tap...`)
-                await driver.tap(tichXanhTim.x, tichXanhTim.y)
-                await driver.sleep(0.8, { compensate: false })
             }
-            let isGem = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcKimCuong), 'kimcuongcu')
+            await _tapCoord(driver, tichXanhTim)
+            await driver.sleep(0.8, { compensate: false })
+
+            const isGem = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcKimCuong), SlotPositions.kimcuongcu)
             if (isGem) {
-                console.log(`[Giao hàng cú] Xài Kim cương`)
-                await driver.tap(isGem.x, isGem.y)
+                await _tapCoord(driver, isGem)
                 await driver.sleep(0.2, { compensate: false })
             }
-            let btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), 'kimcuongcu')
+            const btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
             if (!btnGiao) {
-                let btnBan = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcBan), 'kimcuongcu')
+                const btnBan = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcBan), SlotPositions.kimcuongcu)
                 if (btnBan) {
-                    console.log(`[Giao hàng cú] Chưa có nút Giao, nhấn nút Bán tại (${btnBan.x}, ${btnBan.y})...`)
-                    await driver.tap(btnBan.x, btnBan.y)
+                    await _tapCoord(driver, btnBan)
                     await driver.sleep(0.5, { compensate: false })
-
-                    let loopghc = false
                     let retryCount = 0
                     let delivered = false
-                    while (!loopghc && retryCount++ < 20) {
-                        let giaoHang = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), 'kimcuongcu')
+                    while (retryCount++ < 20) {
+                        const giaoHang = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
                         if (giaoHang) {
-                            loopghc = true
                             delivered = true
-                            console.log(`[Giao hàng cú] Phát hiện nút Giao, tiến hành tap tại (${giaoHang.x}, ${giaoHang.y})...`)
-                            await driver.tap(giaoHang.x, giaoHang.y)
+                            await _tapCoord(driver, giaoHang)
                             await driver.sleep(0.5, { compensate: false })
-                        } else {
-                            await driver.sleep(0.5, { compensate: false })
+                            break
                         }
+                        await driver.sleep(0.5, { compensate: false })
                     }
                     if (delivered) continue
                 }
-                console.log(`[Giao hàng cú] Không tìm thấy nút Giao hoặc nút Bán. Dừng đơn hằng ngày bằng GEM.`)
                 break
             } else {
-                console.log(`[Giao hàng cú] Phát hiện nút Giao, tiến hành tap tại (${btnGiao.x}, ${btnGiao.y})...`)
-                await driver.tap(btnGiao.x, btnGiao.y)
+                await _tapCoord(driver, btnGiao)
                 await driver.sleep(0.5, { compensate: false })
-                console.log(`[Giao hàng cú] Đã tap giao hàng hằng ngày bằng GEM, nghỉ 1 giây...`)
             }
         }
     }
 
-    // 2. Trường hợp người dùng chọn đơn hàng thường
+    // 2. Đơn hàng thường
     if (giaoHangCuRegular) {
         console.log(`[Giao hàng cú] Đang xử lý đơn hàng thường...`)
         let limitCount = 0
         let tichxanhcount = 0
         while (limitCount++ < 20) {
-            const tichXanh = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcTichXanh), 'giaohangcu')
+            const tichXanh = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcTichXanh), SlotPositions.giaohangcu)
             if (!tichXanh) {
-                console.log(`[Giao hàng cú] Không tìm thấy đơn thường tích xanh (ghc-tich-xanh).`)
                 await driver.sleep(0.1, { compensate: false })
                 if (tichxanhcount++ > 5) break
                 continue
             }
             tichxanhcount = 0
 
-            console.log(`[Giao hàng cú] Phát hiện tích xanh tại (${tichXanh.x}, ${tichXanh.y}). Tiến hành tap...`)
             for (let i = 0; i < 3; i++) {
-                await driver.tap(tichXanh.x, tichXanh.y)
+                await _tapCoord(driver, tichXanh)
                 await driver.sleep(0.1, { compensate: false })
             }
 
             let btnGiao = null
             for (let retry = 0; retry < 5; retry++) {
-                btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), 'kimcuongcu')
+                btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
                 if (!btnGiao) {
-                    let btnBan = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcBan), 'kimcuongcu')
+                    const btnBan = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcBan), SlotPositions.kimcuongcu)
                     if (btnBan) {
-                        console.log(`[Giao hàng cú] Chưa có nút Giao, nhấn nút Bán tại (${btnBan.x}, ${btnBan.y})...`)
-                        await driver.tap(btnBan.x, btnBan.y)
+                        await _tapCoord(driver, btnBan)
                         await driver.sleep(0.5, { compensate: false })
-                        let loopghc = false
                         let retryCount = 0
-                        while (!loopghc && retryCount++ < 20) {
-                            let giaoHang = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), 'kimcuongcu')
+                        while (retryCount++ < 20) {
+                            const giaoHang = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
                             if (giaoHang) {
                                 btnGiao = giaoHang
-                                loopghc = true
                                 await driver.sleep(0.25, { compensate: false })
-                            } else {
-                                await driver.sleep(0.5, { compensate: false })
+                                break
                             }
+                            await driver.sleep(0.5, { compensate: false })
                         }
                         if (btnGiao) break
                     } else break
@@ -1620,83 +1772,64 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
             }
 
             if (btnGiao) {
-                console.log(`[Giao hàng cú] Tiến hành giao đơn hàng tại (${btnGiao.x}, ${btnGiao.y})...`)
-                await driver.tap(btnGiao.x, btnGiao.y)
+                await _tapCoord(driver, btnGiao)
                 await driver.sleep(1, { compensate: false })
             } else {
-                console.log(`[Giao hàng cú] Lỗi: Không tìm thấy nút giao hàng cho đơn thường sau 5 lần thử. Bỏ qua đơn này.`)
                 await driver.sleep(0.5, { compensate: false })
             }
         }
     }
 
-    // 3. Trường hợp người dùng chọn xóa đơn hàng thường không hợp lệ
+    // 3. Hủy đơn thường không hợp lệ
     if (giaoHangCuDeleteInvalid) {
         console.log(`[Giao hàng cú] Đang xử lý hủy đơn hàng thường không hợp lệ...`)
         let limitCount = 0
         while (limitCount++ < 8) {
-            const donThuong = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcDonThuong), 'giaohangcu')
+            const donThuong = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcDonThuong), SlotPositions.giaohangcu)
             if (!donThuong) {
-                console.log(`[Giao hàng cú] Không tìm thấy đơn thường không hợp lệ (ghc-don-thuong).`)
                 await driver.sleep(0.1, { compensate: false })
                 continue
             }
-
-            console.log(`[Giao hàng cú] Phát hiện đơn thường tại (${donThuong.x}, ${donThuong.y}). Tiến hành tap...`)
             for (let i = 0; i < 3; i++) {
-                await driver.tap(donThuong.x, donThuong.y)
+                await _tapCoord(driver, donThuong)
                 await driver.sleep(0.1, { compensate: false })
             }
-            let btnHuy = null
             for (let retry = 0; retry < 5; retry++) {
-                btnHuy = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcHuy), 'kimcuongcu')
+                const btnHuy = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcHuy), SlotPositions.kimcuongcu)
                 if (btnHuy) {
-                    console.log(`[Giao hàng cú] Tiến hành hủy đơn hàng tại (${btnHuy.x}, ${btnHuy.y})...`)
-                    await driver.tap(btnHuy.x, btnHuy.y)
+                    await _tapCoord(driver, btnHuy)
                     await driver.sleep(0.8, { compensate: false })
                     break
-                } else {
-                    console.log(`[Giao hàng cú] Lỗi: Không tìm thấy nút hủy đơn,đang tìm lại.`)
-                    await driver.sleep(0.5, { compensate: false })
                 }
+                await driver.sleep(0.5, { compensate: false })
             }
         }
     }
 
-    // 4. Trường hợp người dùng chọn dùng kim cương kích hoạt lại đơn hàng thường đang chờ
+    // 4. Kích hoạt lại đơn đang chờ bằng kim cương
     if (giaoHangCuReactivateGem) {
         console.log(`[Giao hàng cú] Đang xử lý kích hoạt lại đơn hàng thường đang chờ...`)
         let limitCount = 0
         while (limitCount++ < 8) {
-            const dangCho = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcDangCho), 'giaohangcu')
-            if (!dangCho) {
-                console.log(`[Giao hàng cú] Không tìm thấy đơn hàng nào đang chờ (ghc-dang-cho).`)
-                break
-            }
+            const dangCho = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcDangCho), SlotPositions.giaohangcu)
+            if (!dangCho) break
 
-            console.log(`[Giao hàng cú] Phát hiện đơn hàng đang chờ tại (${dangCho.x}, ${dangCho.y}). Tiến hành tap...`)
             for (let i = 0; i < 3; i++) {
-                await driver.tap(dangCho.x, dangCho.y)
+                await _tapCoord(driver, dangCho)
                 await driver.sleep(0.1, { compensate: false })
             }
-
-            let btnKimCuong = null
             for (let retry = 0; retry < 5; retry++) {
-                btnKimCuong = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcKimCuong), 'kimcuongcu')
+                const btnKimCuong = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcKimCuong), SlotPositions.kimcuongcu)
                 if (btnKimCuong) {
-                    console.log(`[Giao hàng cú] Tiến hành kích hoạt đơn hàng bằng kim cương tại (${btnKimCuong.x}, ${btnKimCuong.y})...`)
-                    await driver.tap(btnKimCuong.x, btnKimCuong.y)
+                    await _tapCoord(driver, btnKimCuong)
                     await driver.sleep(0.8, { compensate: false })
                     break
-                } else {
-                    console.log(`[Giao hàng cú] Lỗi: Không tìm thấy nút kim cương để kang ích hoạt,đtìm lại.`)
-                    await driver.sleep(0.5, { compensate: false })
                 }
+                await driver.sleep(0.5, { compensate: false })
             }
         }
     }
 
-    console.log(`[Giao hàng cú] Hoàn thành, đóng giao diện...`)
     await backToGame(driver)
 }
 
@@ -1709,18 +1842,19 @@ const vongQuayHeFree = async (driver, skipPrepare = false) => {
         await driver.sleep(0.5, { compensate: false })
     }
 
-    const iconFree = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.vongQuayHeFree), 'chuhefree')
+    const iconFree = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.vongQuayHeFree), SlotPositions.chuhefree)
     if (iconFree) {
-        console.log(`[Vòng quay hề] Phát hiện nút quay free tại (${iconFree.x}, ${iconFree.y + 5}). Tiến hành tap...`)
-        await driver.tap(iconFree.x, iconFree.y + 5)
+        const g = _getGeometry(driver)
+        const freePx = _coordToPx(driver, iconFree)
+        const wheelOffsetPx = Math.round(42 * g.renderScale)
+        await _tapPx(driver, freePx.x, Math.min(g.rawHeight - 1, freePx.y + wheelOffsetPx))
         await driver.sleep(1.5, { compensate: false })
 
-        const btnQuay = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.vongQuayHeQuay), 'chuhequay')
+        const btnQuay = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.vongQuayHeQuay), SlotPositions.chuhequay)
         if (btnQuay) {
-            console.log(`[Vòng quay hề] Tiến hành tap nút quay tại (${btnQuay.x}, ${btnQuay.y})...`)
-            await driver.tap(btnQuay.x, btnQuay.y)
+            await _tapCoord(driver, btnQuay)
             await driver.sleep(P('game.clownSpinWait'), { compensate: false })
-            await driver.tap(btnQuay.x, btnQuay.y)
+            await _tapCoord(driver, btnQuay)
         } else {
             console.log(`[Vòng quay hề] Không thấy nút quay (vong-quay-he-quay).`)
         }
@@ -1756,7 +1890,7 @@ module.exports = {
     vongQuayHeFree,
 }
 
-// private method
+// ===== Private helpers =====
 
 const _sleepInterruptible = async (driver, seconds) => {
     let remaining = Math.max(0, Number(seconds) || 0)
@@ -1772,22 +1906,25 @@ const _sleepInterruptible = async (driver, seconds) => {
 const _scrollShopToStart = async (driver) => {
     const configuredBetween = Number(P('scroll.delayBetweenSwipe'))
     const betweenDelay = configuredBetween > 0 ? Math.max(0.2, configuredBetween) : 0
-    await driver.action([
-        { duration: 0, x: 23.8, y: 54.9 },
-        { duration: P('sell.scrollShopDuration'), x: 74.4, y: 54.9 },
+    const g = _getGeometry(driver)
+    const sStart = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeRightStart)
+    const sEnd = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeRightEnd)
+    await _actionPx(driver, [
+        { duration: 0, x: sStart.x, y: sStart.y },
+        { duration: P('sell.scrollShopDuration'), x: sEnd.x, y: sEnd.y },
     ])
     await driver.sleep(betweenDelay, { compensate: false })
-    await driver.action([
-        { duration: 0, x: 23.8, y: 54.9 },
-        { duration: P('sell.scrollShopDuration'), x: 74.4, y: 54.9 },
+    await _actionPx(driver, [
+        { duration: 0, x: sStart.x, y: sStart.y },
+        { duration: P('sell.scrollShopDuration'), x: sEnd.x, y: sEnd.y },
     ])
     await driver.sleep(P('sell.afterScrollToStartDelay'), { compensate: false })
 }
 
-const _reopenShop = async (driver, shopTap = { x: 64.3, y: 85.5 }, scrollStart = true) => {
+const _reopenShop = async (driver, shopAnchor = UI_ANCHORS.sellStallOpenButton, scrollStart = true) => {
     await backToGame(driver)
     if (!(await _sleepInterruptible(driver, 1.5))) return false
-    await driver.tap(shopTap.x, shopTap.y)
+    await _tapAnchor(driver, shopAnchor)
     await driver.sleep(P('sell.openShopDelay'), { compensate: false })
     if (scrollStart) {
         await _scrollShopToStart(driver)
@@ -1795,7 +1932,7 @@ const _reopenShop = async (driver, shopTap = { x: 64.3, y: 85.5 }, scrollStart =
     return !(driver.isStopped && driver.isStopped())
 }
 
-const _recoverStaleShop = async (driver, stallState, { shopTap = { x: 64.3, y: 85.5 }, scrollStart = true } = {}) => {
+const _recoverStaleShop = async (driver, stallState, { shopAnchor = UI_ANCHORS.sellStallOpenButton, scrollStart = true } = {}) => {
     if (driver.isStopped && driver.isStopped()) return 'stopped'
 
     const staleRestartMinutes = Number(P('sell.staleRestartMinutes')) || 0
@@ -1803,7 +1940,6 @@ const _recoverStaleShop = async (driver, stallState, { shopTap = { x: 64.3, y: 8
     const softRefreshCycles = Number(P('sell.softRefreshCycles')) || 0
     const idleWait = Number(P('sell.idleWaitWhenFull')) || 0
 
-    // Cấp 2: Quá lâu không bán được món nào -> thoát game vào lại rồi bán tiếp
     if (staleRestartMinutes > 0 && Date.now() - stallState.lastSaleTime >= staleRestartMinutes * 60 * 1000) {
         if (maxStaleRestarts > 0 && stallState.staleRestarts >= maxStaleRestarts) {
             console.log(`[Bán hàng] Đã đạt giới hạn ${maxStaleRestarts} lần khởi động lại khi kẹt bán, thoát vòng bán.`)
@@ -1828,7 +1964,7 @@ const _recoverStaleShop = async (driver, stallState, { shopTap = { x: 64.3, y: 8
         await goDownLast(driver)
         if (driver.isStopped && driver.isStopped()) return 'stopped'
         await driver.sleep(0.5, { compensate: false })
-        await driver.tap(shopTap.x, shopTap.y)
+        await _tapAnchor(driver, shopAnchor)
         await driver.sleep(P('sell.openShopDelay'), { compensate: false })
         if (scrollStart) {
             await _scrollShopToStart(driver)
@@ -1838,17 +1974,15 @@ const _recoverStaleShop = async (driver, stallState, { shopTap = { x: 64.3, y: 8
         return 'restarted'
     }
 
-    // Cấp 1: Đóng bảng quầy và mở lại để game đồng bộ trạng thái đã bán
     if (softRefreshCycles > 0 && stallState.emptyCycles >= softRefreshCycles) {
         driver.setStep?.('Bán hàng: làm mới quầy')
         console.log(`[Bán hàng] Quầy không đổi sau ${stallState.emptyCycles} chu kỳ trống → đóng và mở lại quầy để đồng bộ...`)
-        const ok = await _reopenShop(driver, shopTap, scrollStart)
+        const ok = await _reopenShop(driver, shopAnchor, scrollStart)
         if (!ok) return 'stopped'
         stallState.emptyCycles = 0
         return 'refreshed'
     }
 
-    // Nghỉ chờ nhẹ khi quầy đầy (cập nhật bước để Watchdog không hiểu nhầm treo trong lúc chờ bán dài)
     driver.setStep?.('Bán hàng: quầy đầy, đang chờ bán...')
     if (idleWait > 0) {
         const ok = await _sleepInterruptible(driver, idleWait)
@@ -1871,43 +2005,29 @@ const _getItemId = (items) => {
         }
         return null
     }
-
     return null
 }
 
-const _sell = async (driver, isAds = true) => {
+const _sell = async (driver, isAds = true, maxPrice = false) => {
     await driver.sleep(0.2, { compensate: false })
-    // increase price
     for (let i = 0; i < 10; i++) {
-        await driver.tap(85.0, 47.6)
+        await _tapAnchor(driver, UI_ANCHORS.sellQuantityPlusButton)
         await driver.sleep(DelayTime, { compensate: false })
     }
     await driver.sleep(0.2, { compensate: false })
-    // stop increase price
-    if (!isAds) {
-        // disable ads
-        await driver.tap(78.1, 63.7)
+    const shouldMaxPrice = Boolean(maxPrice || driver?.maxSellPrice)
+    if (shouldMaxPrice) {
+        const holdMs = Math.max(200, Math.round(Number(P('sell.maxPriceHoldMs')) || 3000))
+        await _longPressAnchor(driver, UI_ANCHORS.sellPricePlusButton, holdMs)
         await driver.sleep(0.2, { compensate: false })
-        // click sell
-        await driver.tap(78.0, 69.2)
+    }
+    if (!isAds) {
+        await _tapAnchor(driver, UI_ANCHORS.sellAdsCheckbox)
+        await driver.sleep(0.2, { compensate: false })
+        await _tapAnchor(driver, UI_ANCHORS.sellConfirmButton)
         await driver.sleep(0.2, { compensate: false })
     } else {
-        // click sell
-        await driver.tap(78.0, 69.2)
+        await _tapAnchor(driver, UI_ANCHORS.sellConfirmButton)
         await driver.sleep(0.2, { compensate: false })
     }
-}
-const _getSlotNearest = (slotFound) => {
-    let min = Number.MAX_VALUE
-    let choice = 0
-    for (let i = 0; i < FirstRowSlotList.length; i++) {
-        let slot = FirstRowSlotList[i]
-        let value = Math.abs(slot.x - slotFound.x) * Math.abs(slot.x - slotFound.x) + Math.abs(slot.y - slotFound.y) * Math.abs(slot.y - slotFound.y)
-
-        if (value < min) {
-            min = value
-            choice = i
-        }
-    }
-    return FirstRowSlotList[choice]
 }

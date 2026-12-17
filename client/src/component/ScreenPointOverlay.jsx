@@ -45,18 +45,28 @@ export function computeScreenPoint(imgEl, clientX, clientY) {
     const rawYPct = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100))
     const xPct = Number(rawXPct.toFixed(1))
     const yPct = Number(rawYPct.toFixed(1))
-    const x1000 = Math.round(xPct * 10)
-    const y1000 = Math.round(yPct * 10)
     const naturalWidth = imgEl.naturalWidth || 0
     const naturalHeight = imgEl.naturalHeight || 0
     const natX = naturalWidth > 0 ? Math.max(0, Math.min(naturalWidth - 1, Math.round((naturalWidth * xPct) / 100))) : null
     const natY = naturalHeight > 0 ? Math.max(0, Math.min(naturalHeight - 1, Math.round((naturalHeight * yPct) / 100))) : null
 
+    // Gate 0 design space (1.0x): renderScale = min(W/1280, H/600)
+    const landscapeW = Math.max(naturalWidth, naturalHeight)
+    const landscapeH = Math.min(naturalWidth, naturalHeight)
+    const renderScale = landscapeW > 0 && landscapeH > 0 ? Math.min(landscapeW / 1280, landscapeH / 600) : 1
+    const designW = landscapeW > 0 ? Math.round(landscapeW / renderScale) : 1280
+    const designH = landscapeH > 0 ? Math.round(landscapeH / renderScale) : 720
+    const designX = natX !== null ? Math.round(natX / renderScale) : Math.round((designW * xPct) / 100)
+    const designY = natY !== null ? Math.round(natY / renderScale) : Math.round((designH * yPct) / 100)
+
     return {
         xPct,
         yPct,
-        x1000,
-        y1000,
+        designX,
+        designY,
+        designW,
+        designH,
+        renderScale: Number(renderScale.toFixed(3)),
         natX,
         natY,
         naturalWidth,
@@ -134,7 +144,7 @@ export const ScreenPointPanel = ({ point, deviceId, compact = false }) => {
 
     const tapSnippet = `await driver.tap(${point.xPct}, ${point.yPct})`
     const pctText = `${point.xPct}, ${point.yPct}`
-    const normText = `${point.x1000}, ${point.y1000}`
+    const designText = `${point.designX}, ${point.designY}`
 
     const content = (
         <Space direction="vertical" style={{ width: '100%' }} size={compact ? 6 : 8}>
@@ -144,8 +154,11 @@ export const ScreenPointPanel = ({ point, deviceId, compact = false }) => {
                     <strong>({point.xPct}%, {point.yPct}%)</strong>
                 </div>
                 <div>
-                    <Tag color="blue">1000×1000</Tag>
-                    <strong>({point.x1000}, {point.y1000})</strong>
+                    <Tag color="blue">Design 1.0x</Tag>
+                    <strong>({point.designX}, {point.designY})</strong>
+                    <span style={{ color: '#888', marginLeft: 4 }}>
+                        / {point.designW}×{point.designH} ({point.renderScale}×)
+                    </span>
                 </div>
                 {point.natX !== null && point.natY !== null && (
                     <div>
@@ -175,9 +188,9 @@ export const ScreenPointPanel = ({ point, deviceId, compact = false }) => {
                     <Button
                         size="small"
                         icon={<CopyOutlined />}
-                        onClick={() => copyTextToClipboard(normText, `Đã copy 1000×1000: ${normText}`)}
+                        onClick={() => copyTextToClipboard(designText, `Đã copy Design 1.0x: ${designText}`)}
                     >
-                        Copy 1000×1000
+                        Copy Design 1.0x
                     </Button>
                 )}
                 <Button

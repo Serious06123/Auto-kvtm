@@ -122,6 +122,9 @@ module.exports = async (data, driver) => {
     const { gameOptions, index, loopIndex = 0 } = data
     const { runAuto } = gameOptions
 
+    // Đồng bộ tùy chọn Tăng max giá bán (mặc định false) vào phiên driver hiện tại
+    driver.maxSellPrice = Boolean(gameOptions.maxSellPrice)
+
     // 1. Khởi động/mở game về màn hình chính
     await openGame(driver, gameOptions, index, loopIndex)
 

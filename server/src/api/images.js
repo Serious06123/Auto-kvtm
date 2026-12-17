@@ -2,7 +2,9 @@ const fs = require('fs')
 const path = require('path')
 const multer = require('multer')
 const Jimp = require('jimp')
-const { invalidateTemplateCache, testMatchCoordinates } = require('../engine/image')
+const { cv } = require('opencv-wasm')
+const { invalidateTemplateCache, testMatchCoordinates, LAUNCHER_KEYS } = require('../engine/image')
+const { createGeometry } = require('../engine/geometry')
 const { ADBHelper, isValidDeviceId, sanitizeDeviceId } = require('../engine/adb')
 const { readJsonSafe, writeJsonAtomic } = require('../services/data')
 
@@ -283,15 +285,41 @@ async function cropSaveImage(req, res) {
 
         const screenBuf = await getDeviceScreenBuffer(deviceId, useLastCapture !== false)
         const image = await Jimp.read(screenBuf)
-        image.resize(1000, 1000)
+        const imgW = image.bitmap.width
+        const imgH = image.bitmap.height
+        const geometry = createGeometry(imgW, imgH)
 
-        const px = Math.max(0, Math.min(999, Math.round(crop.x * 10)))
-        const py = Math.max(0, Math.min(999, Math.round(crop.y * 10)))
-        const pw = Math.max(1, Math.min(1000 - px, Math.round(crop.w * 10)))
-        const ph = Math.max(1, Math.min(1000 - py, Math.round(crop.h * 10)))
+        const rawX = Math.max(0, Math.min(imgW - 1, Math.round((crop.x / 100) * imgW)))
+        const rawY = Math.max(0, Math.min(imgH - 1, Math.round((crop.y / 100) * imgH)))
+        const rawW = Math.max(1, Math.min(imgW - rawX, Math.round((crop.w / 100) * imgW)))
+        const rawH = Math.max(1, Math.min(imgH - rawY, Math.round((crop.h / 100) * imgH)))
 
-        image.crop(px, py, pw, ph)
-        await image.writeAsync(finalPath)
+        image.crop(rawX, rawY, rawW, rawH)
+
+        // Chuẩn hóa ảnh cắt về tỷ lệ chuẩn 1.0x (1280x600 design; riêng Launcher theo shortEdge/720)
+        const isLauncher = LAUNCHER_KEYS.has(String(value).toLowerCase())
+        const sourceScale = isLauncher ? geometry.launcherScale : geometry.renderScale
+        const normFactor = sourceScale > 0 ? 1 / sourceScale : 1
+        const outW = Math.max(8, Math.round(rawW * normFactor))
+        const outH = Math.max(8, Math.round(rawH * normFactor))
+
+        if (Math.abs(outW - rawW) >= 1 || Math.abs(outH - rawH) >= 1) {
+            let srcMat = null
+            let dstMat = null
+            try {
+                srcMat = cv.matFromImageData(image.bitmap)
+                dstMat = new cv.Mat()
+                const interp = normFactor < 1 ? cv.INTER_AREA : (cv.INTER_LANCZOS4 ?? cv.INTER_CUBIC)
+                cv.resize(srcMat, dstMat, new cv.Size(outW, outH), 0, 0, interp)
+                const normalized = new Jimp({ data: Buffer.from(dstMat.data), width: outW, height: outH })
+                await normalized.writeAsync(finalPath)
+            } finally {
+                srcMat && srcMat.delete()
+                dstMat && dstMat.delete()
+            }
+        } else {
+            await image.writeAsync(finalPath)
+        }
         invalidateTemplateCache(finalPath)
 
         const customConstPath = path.resolve(__dirname, '../../../data/custom_const.json')
@@ -305,7 +333,9 @@ async function cropSaveImage(req, res) {
         res.json({
             success: true,
             filename: `${value}.png`,
-            size: { w: pw, h: ph },
+            size: { w: outW, h: outH },
+            rawSize: { w: rawW, h: rawH },
+            renderScale: Math.round(sourceScale * 1000) / 1000,
         })
     } catch (err) {
         res.status(500).json({ error: err.message })
