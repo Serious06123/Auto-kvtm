@@ -291,6 +291,7 @@ async function detectOwlDynamicSlots(screenshotInput, detailAreaRect, scale = 1.
 
     // Digits in KVTM Owl panel have a crisp dark/black outline touching bright red/green fill,
     // which cleanly rejects red apples, red roses, and green melons.
+    const maxDarkLuma = Number(options.maxDarkLuma ?? 0)
     const hasDarkNeighbor = (x, y) => {
         for (let oy = -2; oy <= 2; oy++) {
             const ny = y + oy
@@ -299,7 +300,14 @@ async function detectOwlDynamicSlots(screenshotInput, detailAreaRect, scale = 1.
                 const nx = x + ox
                 if (nx < 0 || nx >= w) continue
                 const ni = (ny * w + nx) * 4
-                if (data[ni] < 55 && data[ni + 1] < 55 && data[ni + 2] < 55) return true
+                const nr = data[ni]
+                const ng = data[ni + 1]
+                const nb = data[ni + 2]
+                if (maxDarkLuma > 0) {
+                    if (0.299 * nr + 0.587 * ng + 0.114 * nb < maxDarkLuma) return true
+                } else if (nr < 55 && ng < 55 && nb < 55) {
+                    return true
+                }
             }
         }
         return false
@@ -328,7 +336,7 @@ async function detectOwlDynamicSlots(screenshotInput, detailAreaRect, scale = 1.
     let yStart = -1
     const minRowPx = Math.max(4, Math.round(6 * scale))
     const minBandH = Math.max(8, Math.round(10 * scale))
-    const maxBandH = Math.max(20, Math.round(26 * scale))
+    const maxBandH = Math.max(20, Math.round((options.maxBandH || 26) * scale))
     for (let dy = 0; dy < area.h; dy++) {
         if (rowCounts[dy] >= minRowPx && yStart === -1) yStart = dy
         else if (rowCounts[dy] < minRowPx && yStart !== -1) {
@@ -350,8 +358,11 @@ async function detectOwlDynamicSlots(screenshotInput, detailAreaRect, scale = 1.
     const gapLimit = Math.max(8, Math.round(14 * scale))
     const padX = Math.max(4, Math.round(6 * scale))
     const padY = Math.max(3, Math.round(4 * scale))
-    const iconW = Math.round(74 * scale)
-    const iconH = Math.round(64 * scale)
+    const iconW = Math.round((options.iconW || 74) * scale)
+    const iconH = Math.round((options.iconH || 64) * scale)
+    const iconGapY = Math.round((options.iconGapY ?? 2) * scale)
+    const tapOffsetY = options.tapOffsetY !== undefined ? Math.round(options.tapOffsetY * scale) : -Math.round(iconH / 2)
+    const slotScales = Array.isArray(options.scales) && options.scales.length > 0 ? options.scales : undefined
 
     for (const [y0, y1] of yBands) {
         const colHits = new Array(area.w).fill(false)
@@ -386,6 +397,7 @@ async function detectOwlDynamicSlots(screenshotInput, detailAreaRect, scale = 1.
             const cx = Math.round((x0 + x1) / 2)
             slots.push({
                 index: slots.length,
+                tap: { x: cx, y: Math.max(0, y0 + tapOffsetY) },
                 qtyRect: {
                     x: Math.max(0, x0 - padX),
                     y: Math.max(0, y0 - padY),
@@ -394,15 +406,37 @@ async function detectOwlDynamicSlots(screenshotInput, detailAreaRect, scale = 1.
                 },
                 iconRect: {
                     x: Math.max(0, cx - Math.round(iconW / 2)),
-                    y: Math.max(0, y0 - iconH - Math.round(2 * scale)),
+                    y: Math.max(0, y0 - iconH - iconGapY),
                     w: iconW,
                     h: iconH,
                 },
+                ...(slotScales ? { scales: slotScales } : {}),
             })
         }
     }
 
     return slots
+}
+
+/**
+ * Dynamically detect Airship crates (works for 4, 6, or 8 crates at any player level & resolution)
+ * by locating outlined have/need digit labels inside the Airship wooden shelf.
+ */
+async function detectAirshipDynamicSlots(screenshotInput, shelfRect, geomScale = 1.0, iconRenderScale = null) {
+    // icons/ catalog is always normalized to Gate 0 1.0x (1280x600 design), so scale icon matching by renderScale (0.78125 on 1000x1000),
+    // while box pixel geometry uses geomScale (1.0 on 1000x1000, renderScale on Gate 0).
+    const iconScale = iconRenderScale !== null && Number.isFinite(Number(iconRenderScale)) ? Number(iconRenderScale) : geomScale
+    const airshipScales = [0.64, 0.72, 0.79, 0.87, 0.95].map((v) => Number((v * iconScale).toFixed(3)))
+    const ratio = iconScale / Math.max(0.1, geomScale)
+    return await detectOwlDynamicSlots(screenshotInput, shelfRect, geomScale, {
+        iconW: Math.round(88 * ratio),
+        iconH: Math.round(72 * ratio),
+        iconGapY: 0,
+        tapOffsetY: -Math.round(36 * ratio),
+        maxDarkLuma: 68,
+        maxBandH: 34,
+        scales: airshipScales,
+    })
 }
 
 module.exports = {
@@ -413,4 +447,5 @@ module.exports = {
     defaultOcrBatchCaller,
     analyzeOrderSlots,
     detectOwlDynamicSlots,
+    detectAirshipDynamicSlots,
 }

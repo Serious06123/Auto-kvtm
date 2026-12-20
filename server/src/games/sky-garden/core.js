@@ -2,10 +2,10 @@ const { KeyCode, SwipeDirection } = require('../../engine/webdriverio')
 const { sanitizeDeviceId } = require('../../engine/adb')
 const { detectBugInROIs } = require('../../engine/image')
 const { createGeometry, createFloorEngine } = require('../../engine/geometry')
-const { getRoiAnchor, getUiAnchors, getTruckSlotSpecs, getAirshipSlotSpecs, getOwlDetailRect } = require('./anchors')
+const { getRoiAnchor, getUiAnchors, getTruckSlotSpecs, getAirshipSlotSpecs, getOwlDetailRect, getAirshipShelfRect } = require('./anchors')
 const tradeCoordinator = require('../../engine/tradeCoordinator')
 const { TradeState } = require('../../engine/tradeCoordinator')
-const { analyzeOrderSlots, detectOwlDynamicSlots } = require('./orderReader')
+const { analyzeOrderSlots, detectOwlDynamicSlots, detectAirshipDynamicSlots } = require('./orderReader')
 const { getBandoTemplatePath } = require('./itemMatcher')
 const fs = require('fs')
 const {
@@ -1915,8 +1915,8 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
             const scale = g.isSquare1to1 ? g.squareScale : g.renderScale
             const buf = await _captureScreenshotBuffer(driver)
             if (!buf) break
-            const redSlots = await detectOwlDynamicSlots(buf, detailRect, scale, { onlyRed: true })
-            if (redSlots.length === 0) {
+            const allSlots = await detectOwlDynamicSlots(buf, detailRect, scale)
+            if (allSlots.length === 0) {
                 const btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
                 if (btnGiao) {
                     await _tapCoord(driver, btnGiao)
@@ -1926,9 +1926,9 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
             }
 
             await ensurePythonServer()
-            const analysis = await analyzeOrderSlots(buf, redSlots, {
+            const analysis = await analyzeOrderSlots(buf, allSlots, {
                 source: 'owl',
-                scales: [0.65, 0.72, 0.79, 0.86, 0.93].map((v) => Number((v * scale).toFixed(3))),
+                scales: [0.65, 0.72, 0.79, 0.86, 0.93].map((v) => Number((v * g.renderScale).toFixed(3))),
             })
             if (analysis.unknownSlots.length > 0 || analysis.errorSlots.length > 0) {
                 driver.appendLog?.(`[Giao hàng cú] Bỏ qua đơn do có ${analysis.unknownSlots.length} icon lạ / ${analysis.errorSlots.length} lỗi OCR.`)
@@ -2118,7 +2118,7 @@ const fulfillShortageViaSupplier = async (driver, gameOptions = {}, analysis = {
 }
 
 const _runGridOrderFlow = async (driver, gameOptions, skipPrepare, cfg) => {
-    const { source, label, openAnchor, closeAnchor, cancelAnchor, getSlotsFn, policy } = cfg
+    const { source, label, openAnchor, closeAnchor, cancelAnchor, getSlotsFn, getSlotsAsyncFn, policy } = cfg
     driver.setStep?.(`Đang kiểm tra ${label}`)
     if (!skipPrepare) {
         await backToGame(driver)
@@ -2128,7 +2128,6 @@ const _runGridOrderFlow = async (driver, gameOptions, skipPrepare, cfg) => {
 
     const g = _getGeometry(driver)
     const anchors = _getAnchors(driver)
-    const slotSpecs = getSlotsFn(g)
 
     await _tapAnchor(driver, anchors[openAnchor])
     await driver.sleep(1.2, { compensate: false })
@@ -2138,6 +2137,9 @@ const _runGridOrderFlow = async (driver, gameOptions, skipPrepare, cfg) => {
         await _tapAnchor(driver, anchors[closeAnchor])
         return
     }
+
+    const dynamicSpecs = typeof getSlotsAsyncFn === 'function' ? await getSlotsAsyncFn(buf, g) : null
+    const slotSpecs = dynamicSpecs && dynamicSpecs.length > 0 ? dynamicSpecs : getSlotsFn(g)
 
     const hasRed = await (async () => {
         // Quick pre-check: only spin up Python OCR if any slot actually needs OCR
@@ -2233,6 +2235,10 @@ const khinhKhiCau = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare 
         closeAnchor: 'airshipCloseButton',
         cancelAnchor: 'airshipCancelButton',
         getSlotsFn: getAirshipSlotSpecs,
+        getSlotsAsyncFn: async (buf, g) => {
+            const geomScale = g.isSquare1to1 ? g.squareScale : g.renderScale
+            return await detectAirshipDynamicSlots(buf, getAirshipShelfRect(g), geomScale, g.renderScale)
+        },
         policy: gameOptions.khinhKhiCauOnMissing || 'hybrid',
     })
 }
@@ -2314,7 +2320,10 @@ const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
                     await _tapAnchor(driver, anchors.sellOptions[optIdx] || anchors.sellOptions[SellItemOptions.goods])
                     await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
 
-                    const picked = await driver.tapItemOnScreen(tplPath, SlotPositions.bando)
+                    const bandoRate = tplPath.includes('icons_bando')
+                        ? Math.min(Number(P('image.defaultMatchRate')) || 0.85, 0.70)
+                        : null
+                    const picked = await driver.tapItemOnScreen(tplPath, SlotPositions.bando, bandoRate)
                     if (!picked) {
                         await driver.press(KeyCode.BACK)
                         await driver.sleep(0.3, { compensate: false })

@@ -46,6 +46,7 @@ const ROI_ANCHORS = {
     giaohangcu: { mode: AnchorMode.FIXED_CENTER, x: -20, y: -250, w: 480, h: 490 },
     kimcuongcu: { mode: AnchorMode.FIXED_CENTER, x: -480, y: 160, w: 360, h: 150 },
     owldetail: { mode: AnchorMode.FIXED_CENTER, x: -467, y: -211, w: 371, h: 250 },
+    airshipshelf: { mode: AnchorMode.FIXED_CENTER, x: -474, y: -205, w: 794, h: 360 },
 
     // Clown free spin (Vòng quay chú hề - verified on 1280x720: center dx=+282, y_from_bot=143)
     chuhefree: { mode: AnchorMode.BOTTOM_CENTER, x: 180, y: 20, w: 260, h: 240 },
@@ -205,6 +206,7 @@ const LEGACY_1000_ROI_ANCHORS = {
     giaohangcu: pctRect(49.2, 31.2, 34.5, 35.9),
     kimcuongcu: pctRect(14.9, 64.6, 21.7, 7.5),
     owldetail: pctRect(13.5, 33.5, 29.0, 19.5),
+    airshipshelf: pctRect(13.0, 34.0, 62.0, 28.0),
     chuhefree: pctRect(67.5, 85.8, 11.5, 12.5),
     chuhequay: pctRect(45.3, 47.1, 9.7, 6.8),
 }
@@ -459,6 +461,12 @@ function getOwlDetailRect(geometry) {
     return { x: r.left, y: r.top, w: r.width, h: r.height }
 }
 
+function getAirshipShelfRect(geometry) {
+    const anchor = getRoiAnchor('airshipshelf', geometry)
+    const r = geometry.resolveRegionToScreen(anchor)
+    return { x: r.left, y: r.top, w: r.width, h: r.height }
+}
+
 module.exports = {
     ROI_ANCHORS,
     UI_ANCHORS,
@@ -469,4 +477,5 @@ module.exports = {
     getTruckSlotSpecs,
     getAirshipSlotSpecs,
     getOwlDetailRect,
+    getAirshipShelfRect,
 }

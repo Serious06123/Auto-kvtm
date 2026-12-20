@@ -390,8 +390,10 @@ async function matchSlotIcon(cropInput, options = {}) {
     const highMarginAccepted = Boolean(
         options.allowHighMargin !== false &&
         top1 &&
-        bestScore >= Math.max(0.60, threshold - 0.16) &&
-        (!top2 || margin >= 0.25)
+        (!top2 || (
+            (bestScore >= Math.max(0.60, threshold - 0.16) && margin >= 0.25) ||
+            (bestScore >= Math.max(0.72, threshold - 0.06) && margin >= 0.20)
+        ))
     )
     const accepted = Boolean(
         (top1 && bestScore >= threshold && (!top2 || margin >= minMargin)) ||
