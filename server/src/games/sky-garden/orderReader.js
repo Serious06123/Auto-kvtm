@@ -250,19 +250,31 @@ async function analyzeOrderSlots(screenshotInput, slotSpecs, options = {}) {
                 itemKey: match.itemKey,
                 option: match.sellOption ?? 1,
                 category: match.category || 'goods',
+                have: parsed.have,
+                totalNeed: 0,
                 totalMissing: 0,
                 slots: [],
             }
             grouped.set(match.itemKey, agg)
         }
-        agg.totalMissing += parsed.missing
+        // KVTM displays the SAME shared warehouse stock `have` on duplicate slots:
+        // e.g. two slots "3/4" + "3/4" need 4+4=8 total and only have 3 -> missing 8-3=5 (NOT (4-3)+(4-3)=2!)
+        agg.have = Math.min(agg.have, parsed.have)
+        agg.totalNeed += parsed.need
         agg.slots.push(spec.index)
     }
 
-    const missingItems = Array.from(grouped.values()).map((entry) => ({
-        ...entry,
-        stacks: splitStacks(entry.totalMissing, 10),
-    }))
+    const missingItems = Array.from(grouped.values()).map((entry) => {
+        const totalMissing = Math.max(0, entry.totalNeed - entry.have)
+        return {
+            itemKey: entry.itemKey,
+            option: entry.option,
+            category: entry.category,
+            totalMissing,
+            slots: entry.slots,
+            stacks: splitStacks(totalMissing, 10),
+        }
+    }).filter((entry) => entry.totalMissing > 0)
 
     return {
         readySlots,

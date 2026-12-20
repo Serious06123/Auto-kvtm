@@ -112,8 +112,8 @@ async function runTests() {
         })
     }
 
-    // T2: orderReader parsing & stack splitting
-    await check('T2 parseHaveNeed + splitStacks + duplicate aggregation', async () => {
+    // T2: orderReader parsing, stack splitting & shared-stock duplicate aggregation (1/6 + 1/6 -> missing 11, NOT 10!)
+    await check('T2 parseHaveNeed + splitStacks + shared-stock duplicate aggregation', async () => {
         assert.deepStrictEqual(parseHaveNeed('0/4'), { have: 0, need: 4, missing: 4 })
         assert.deepStrictEqual(parseHaveNeed('5 / 8'), { have: 5, need: 8, missing: 3 })
         assert.deepStrictEqual(parseHaveNeed('12/12'), { have: 12, need: 12, missing: 0 })
@@ -124,6 +124,22 @@ async function runTests() {
         assert.deepStrictEqual(splitStacks(10, 10), [10])
         assert.deepStrictEqual(splitStacks(23, 10), [10, 10, 3])
         assert.deepStrictEqual(splitStacks(0, 10), [])
+
+        const fakeBuf = await (new Jimp(100, 100, 0x000000ff)).getBufferAsync(Jimp.MIME_PNG)
+        const redSquare = await (new Jimp(20, 20, 0xff1010ff)).getBufferAsync(Jimp.MIME_PNG)
+        const fakeWithRed = await Jimp.read(fakeBuf)
+        fakeWithRed.composite(await Jimp.read(redSquare), 10, 10)
+        const buf = await fakeWithRed.getBufferAsync(Jimp.MIME_PNG)
+        const aggRes = await analyzeOrderSlots(buf, [
+            { index: 0, iconRect: { x: 0, y: 0, w: 30, h: 30 }, qtyRect: { x: 10, y: 10, w: 20, h: 20 } },
+            { index: 1, iconRect: { x: 0, y: 0, w: 30, h: 30 }, qtyRect: { x: 10, y: 10, w: 20, h: 20 } },
+        ], {
+            ocrBatchFn: async () => ({ '0': '1/6', '1': '1/6' }),
+            matchIconFn: async () => ({ itemKey: 'p-dua', sellOption: 0, category: 'tree', score: 0.95, margin: 0.3 }),
+            saveUnknown: false,
+        })
+        assert.strictEqual(aggRes.missingItems[0].totalMissing, 11, `Expected 6+6-1=11, got ${aggRes.missingItems[0].totalMissing}`)
+        assert.deepStrictEqual(aggRes.missingItems[0].stacks, [10, 1])
     })
 
     // T3: tradeCoordinator FIFO mutex, OUT_OF_STOCK, TIMEOUT, unregister cleanup

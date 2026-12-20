@@ -1991,6 +1991,18 @@ const goFriendHouseByConfig = async (driver, gameOptions = {}) => {
         await _tapAnchor(driver, anchors.friendsTabFriends)
         await driver.sleep(0.4, { compensate: false })
     }
+    // Always scroll friend list to start (index 0) because KVTM may open mid-list near player's level
+    const gFr = _getGeometry(driver)
+    const rowY = gFr.resolvePointToScreen(anchors.friendHouseList[0]).y
+    const startX = Math.round(gFr.rawWidth * 0.16)
+    const endX = Math.round(gFr.rawWidth * 0.86)
+    for (let s = 0; s < 3; s++) {
+        await _actionPx(driver, [
+            { duration: 0, x: startX, y: rowY },
+            { duration: 250, x: endX, y: rowY },
+        ])
+        await driver.sleep(0.3, { compensate: false })
+    }
     await _tapAnchor(driver, anchors.friendHouseList[idx])
     await driver.sleep(P('game.friendVisitDelay'), { compensate: false })
     _resetFloorTracking(driver)
@@ -2027,14 +2039,144 @@ const _swipeStallPage = async (driver, direction = 'left') => {
     await driver.sleep(P('sell.afterScrollDelay'), { compensate: false })
 }
 
+/**
+ * Locate the bright-green "Đóng bao hàng" / "Đóng thùng hàng" confirmation button
+ * inside a Truck or Airship popup modal (immune to grass & digits across all resolutions).
+ */
+const findGreenPackConfirmButton = async (screenshotBuf, geometry = null) => {
+    if (!screenshotBuf) return null
+    const img = Buffer.isBuffer(screenshotBuf) ? await Jimp.read(screenshotBuf) : screenshotBuf
+    const w = img.bitmap.width
+    const h = img.bitmap.height
+    const data = img.bitmap.data
+    const g = geometry || createGeometry(w, h)
+    const scale = g.isSquare1to1 ? g.squareScale : (g.renderScale || 1)
+    const minRun = Math.max(45, Math.round(75 * scale))
+    const maxGap = Math.max(10, Math.round(18 * scale))
+    const minH = Math.max(10, Math.round(14 * scale))
+
+    const isBtnGreen = (r, gVal, b) => gVal >= 165 && r < 115 && b < 55 && gVal - r >= 90
+
+    const yStart = Math.round(h * 0.14)
+    const yEnd = Math.round(h * 0.85)
+    const xStart = Math.round(w * 0.08)
+    const xEnd = Math.round(w * 0.90)
+
+    const hitRows = []
+    for (let y = yStart; y < yEnd; y++) {
+        let bestRun = 0
+        let bestX0 = 0
+        let bestX1 = 0
+        let run = 0
+        let gap = 0
+        let sx = -1
+        for (let x = xStart; x < xEnd; x++) {
+            const i = (y * w + x) * 4
+            if (isBtnGreen(data[i], data[i + 1], data[i + 2])) {
+                if (sx === -1) sx = x
+                run++
+                gap = 0
+                if (run > bestRun) {
+                    bestRun = run
+                    bestX0 = sx
+                    bestX1 = x
+                }
+            } else if (sx !== -1) {
+                gap++
+                if (gap > maxGap) {
+                    sx = -1
+                    run = 0
+                    gap = 0
+                }
+            }
+        }
+        if (bestRun >= minRun) {
+            hitRows.push({ y, x0: bestX0, x1: bestX1 })
+        }
+    }
+    if (hitRows.length < minH) return null
+    const minY = hitRows[0].y
+    const maxY = hitRows[hitRows.length - 1].y
+    const avgX0 = hitRows.reduce((s, r) => s + r.x0, 0) / hitRows.length
+    const avgX1 = hitRows.reduce((s, r) => s + r.x1, 0) / hitRows.length
+    const btnX0 = Math.max(0, Math.round(avgX0) - 8)
+    const btnX1 = Math.min(w - 1, Math.round(avgX1) + 8)
+    const btnY0 = Math.max(0, minY - 6)
+    const btnY1 = Math.min(h - 1, maxY + 6)
+
+    // Hard safety guard: NEVER tap a green button containing a magenta/pink Gem (KC) icon!
+    let gemPixels = 0
+    for (let y = btnY0; y <= btnY1; y++) {
+        for (let x = btnX0; x <= btnX1; x++) {
+            const i = (y * w + x) * 4
+            const r = data[i]
+            const gVal = data[i + 1]
+            const b = data[i + 2]
+            if (r >= 185 && gVal <= 105 && b >= 175 && r - gVal >= 85 && b - gVal >= 75) {
+                gemPixels++
+            }
+        }
+    }
+    if (gemPixels >= Math.max(8, Math.round(12 * scale))) {
+        return { blockedGem: true, gemPixels, x: Math.round((avgX0 + avgX1) / 2), y: Math.round((minY + maxY) / 2) }
+    }
+
+    return {
+        blockedGem: false,
+        x: Math.round((avgX0 + avgX1) / 2),
+        y: Math.round((minY + maxY) / 2),
+        w: Math.round(avgX1 - avgX0),
+        h: maxY - minY + 1,
+    }
+}
+
 const _deliverReadySlots = async (driver, slotSpecs, readyIndices = []) => {
+    const g = _getGeometry(driver)
+    let packed = 0
     for (const idx of readyIndices) {
         if (driver.isStopped && driver.isStopped()) break
         const spec = slotSpecs.find((s) => s.index === idx)
         if (!spec) continue
         await _tapPx(driver, spec.tap.x, spec.tap.y)
-        await driver.sleep(0.35, { compensate: false })
+        await driver.sleep(0.55, { compensate: false })
+        const buf = await _captureScreenshotBuffer(driver)
+        const confirmBtn = await findGreenPackConfirmButton(buf, g)
+        if (!confirmBtn) continue
+        if (confirmBtn.blockedGem) {
+            driver.appendLog?.(`[Đơn hàng] Chặn bấm nút xanh có biểu tượng KC (${confirmBtn.gemPixels}px) ở ô #${idx + 1}.`)
+            continue
+        }
+        await _tapPx(driver, confirmBtn.x, confirmBtn.y)
+        await driver.sleep(0.55, { compensate: false })
+        packed++
     }
+    return packed
+}
+
+const _tapFinalDeliverIfGreen = async (driver, deliverAnchor, sourceLabel) => {
+    const g = _getGeometry(driver)
+    const buf = await _captureScreenshotBuffer(driver)
+    if (!buf) return false
+    const img = await Jimp.read(buf)
+    const pt = g.resolvePointToScreen(deliverAnchor)
+    const rx = Math.max(0, pt.x - Math.round(90 * (g.renderScale || 1)))
+    const ry = Math.max(0, pt.y - Math.round(30 * (g.renderScale || 1)))
+    const rw = Math.min(img.bitmap.width - rx, Math.round(180 * (g.renderScale || 1)))
+    const rh = Math.min(img.bitmap.height - ry, Math.round(60 * (g.renderScale || 1)))
+    if (rw < 20 || rh < 15) return false
+    const crop = img.clone().crop(rx, ry, rw, rh)
+    const d = crop.bitmap.data
+    let greenPx = 0
+    for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 1] >= 165 && d[i] < 115 && d[i + 2] < 55 && d[i + 1] - d[i] >= 90) greenPx++
+    }
+    if (greenPx >= Math.max(120, Math.round(300 * (g.renderScale || 1)))) {
+        driver.appendLog?.(`[${sourceLabel}] Đủ 100% bao -> bấm Giao hàng!`)
+        await _tapPx(driver, pt.x, pt.y)
+        await driver.sleep(1.0, { compensate: false })
+        return true
+    }
+    return false
 }
 
 const _handleOrderGemCooldownIfEnabled = async (driver, gameOptions, sourceLabel) => {
@@ -2075,14 +2217,24 @@ const fulfillShortageViaSupplier = async (driver, gameOptions = {}, analysis = {
         await backToGame(driver)
         await goFriendHouseByConfig(driver, gameOptions)
 
+        // Wait until friend garden fully renders (my-house / "Quay về" button visible)
+        for (let w = 0; w < 10; w++) {
+            if (driver.isStopped && driver.isStopped()) break
+            if (await driver.haveItemOnScreen(_getItemPath(ItemKeys.myHouse), SlotPositions.p3p4)) break
+            await driver.sleep(0.5, { compensate: false })
+        }
+
         const anchors = _getAnchors(driver)
         await _tapAnchor(driver, anchors.sellStallOpenButton)
         await driver.sleep(P('sell.openShopDelay'), { compensate: false })
-        await _scrollShopToStart(driver)
+
+        const sortedSlots = [...ready.listedSlots].sort((a, b) => (a.pageIndex || 0) - (b.pageIndex || 0))
+        if (sortedSlots.some((s) => (Number(s.pageIndex) || 0) > 0)) {
+            await _scrollShopToStart(driver)
+        }
 
         let currentPage = 0
         const retries = Math.max(1, Math.min(5, Math.round(Number(P('trade.buyRetryPerSlot')) || 2)))
-        const sortedSlots = [...ready.listedSlots].sort((a, b) => (a.pageIndex || 0) - (b.pageIndex || 0))
         for (const slot of sortedSlots) {
             if (driver.isStopped && driver.isStopped()) break
             const targetPage = Math.max(0, Number(slot.pageIndex) || 0)
@@ -2165,7 +2317,8 @@ const _runGridOrderFlow = async (driver, gameOptions, skipPrepare, cfg) => {
     if (analysis.missingItems.length === 0 && analysis.unknownSlots.length === 0 && analysis.errorSlots.length === 0) {
         if (analysis.readySlots.length > 0) {
             await _deliverReadySlots(driver, slotSpecs, analysis.readySlots)
-            await driver.sleep(0.8, { compensate: false })
+            await driver.sleep(0.6, { compensate: false })
+            await _tapFinalDeliverIfGreen(driver, anchors[cancelAnchor], label)
             await _handleOrderGemCooldownIfEnabled(driver, gameOptions, label)
         }
         await _tapAnchor(driver, anchors[closeAnchor])
@@ -2188,7 +2341,8 @@ const _runGridOrderFlow = async (driver, gameOptions, skipPrepare, cfg) => {
             await _tapAnchor(driver, anchors[openAnchor])
             await driver.sleep(1.2, { compensate: false })
             await _deliverReadySlots(driver, slotSpecs, slotSpecs.map((s) => s.index))
-            await driver.sleep(0.8, { compensate: false })
+            await driver.sleep(0.6, { compensate: false })
+            await _tapFinalDeliverIfGreen(driver, anchors[cancelAnchor], label)
             await _handleOrderGemCooldownIfEnabled(driver, gameOptions, label)
             await _tapAnchor(driver, anchors[closeAnchor])
             await backToGame(driver)
@@ -2697,3 +2851,4 @@ const _sell = async (driver, isAds = true, maxPriceOrOpts = false) => {
 module.exports._sell = _sell
 module.exports.findFloatingOverlayLeft = findFloatingOverlayLeft
 module.exports.parkFloatingOverlay = parkFloatingOverlay
+module.exports.findGreenPackConfirmButton = findGreenPackConfirmButton
