@@ -1,6 +1,6 @@
 const { KeyCode, SwipeDirection } = require('../../engine/webdriverio')
 const { sanitizeDeviceId } = require('../../engine/adb')
-const { detectBugInROIs } = require('../../engine/image')
+const { detectBugInROIs, findCoordinates } = require('../../engine/image')
 const { createGeometry, createFloorEngine } = require('../../engine/geometry')
 const { getRoiAnchor, getUiAnchors, getTruckSlotSpecs, getAirshipSlotSpecs, getOwlDetailRect, getAirshipShelfRect } = require('./anchors')
 const tradeCoordinator = require('../../engine/tradeCoordinator')
@@ -931,12 +931,18 @@ const _formatTappedCoord = (driver) => {
     return ` (${pt.x.toFixed(1)}%, ${pt.y.toFixed(1)}%)`
 }
 
-const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2, maxPrice = false) => {
+const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2, maxPrice = false, priceState = null) => {
     const anchors = _getAnchors(driver)
     while (itemId) {
         if (await driver.tapItemOnScreen(_getItemPath(itemId), SlotPositions.bando)) {
             driver.appendLog?.(`[Bán hàng] Bán ${itemId}${_formatTappedCoord(driver)}`)
-            await _sell(driver, isAds, maxPrice)
+            const wantMaxPrice = Boolean(maxPrice || driver?.maxSellPrice)
+            const priceSet = priceState && priceState.priceMaxedItems
+            const applyMaxPrice = wantMaxPrice && !(priceSet && priceSet.has(itemId))
+            await _sell(driver, isAds, { maxPrice: applyMaxPrice, explicitMaxPrice: true })
+            if (applyMaxPrice && priceSet) {
+                priceSet.add(itemId)
+            }
             const currentOption = _getItemOption(items, itemId, option)
             if (currentOption == SellItemOptions.other) {
                 await driver.sleep(0.3, { compensate: false })
@@ -953,6 +959,58 @@ const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2, m
         }
     }
     return null
+}
+
+const _dedupAndSortStallCoords = (points, g) => {
+    const minDist = Math.max(20, Math.round(40 * (g.renderScale || 1)))
+    const rowTol = Math.max(24, Math.round(60 * (g.renderScale || 1)))
+    // Highest score first so dedup keeps the sharpest peak per slot
+    const desc = [...points].sort((a, b) => (b.score || 0) - (a.score || 0))
+    const kept = []
+    for (const pt of desc) {
+        const px = Number.isFinite(pt.px) ? pt.px : Math.round((pt.x / 100) * g.rawWidth)
+        const py = Number.isFinite(pt.py) ? pt.py : Math.round((pt.y / 100) * g.rawHeight)
+        if (kept.some((k) => Math.hypot(k.px - px, k.py - py) < minDist)) continue
+        kept.push({ x: pt.x, y: pt.y, px, py, score: pt.score, imgW: pt.imgW, imgH: pt.imgH })
+    }
+    kept.sort((a, b) => {
+        if (Math.abs(a.py - b.py) > rowTol) return a.py - b.py
+        return a.px - b.px
+    })
+    return kept
+}
+
+const _scanStallSlotQueue = async (driver) => {
+    if (typeof driver.screenshot === 'function') {
+        let buf = null
+        try {
+            buf = await _captureScreenshotBuffer(driver)
+        } catch (_) {
+            buf = null
+        }
+        if (buf) {
+            const soldHits = await findCoordinates(buf, _getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
+            const emptyHits = await findCoordinates(buf, _getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
+            const first = soldHits[0] || emptyHits[0]
+            if (first && first.imgW && first.imgH) {
+                driver.syncWindowSize?.(first.imgW, first.imgH)
+            }
+            const gSynced = _getGeometry(driver)
+            const soldList = _dedupAndSortStallCoords(soldHits, gSynced).map((coord) => ({ type: 'sold', coord }))
+            const emptyList = _dedupAndSortStallCoords(emptyHits, gSynced).map((coord) => ({ type: 'empty', coord }))
+            const minDist = Math.max(20, Math.round(40 * (gSynced.renderScale || 1)))
+            const filteredEmpty = emptyList.filter(
+                (e) => !soldList.some((s) => Math.hypot(s.coord.px - e.coord.px, s.coord.py - e.coord.py) < minDist)
+            )
+            return [...soldList, ...filteredEmpty]
+        }
+    }
+    // Fallback for mock drivers without screenshot(): keep single-slot lookup compatible
+    const soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
+    if (soldSlot !== null) return [{ type: 'sold', coord: soldSlot }]
+    const emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
+    if (emptySlot != null) return [{ type: 'empty', coord: emptySlot }]
+    return []
 }
 
 const sellItems = async (driver, option, items, mutex, mutex2, removeItems = false, isAds = true, loop = true, skipPrepareOrOpts = false, _retryDepth = 0) => {
@@ -980,39 +1038,29 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
     let count = 0
     let cnt = mutex2.value
     let activeOption = null
+    let slotQueue = []
     const stallState = {
         lastSaleTime: Date.now(),
         emptyCycles: 0,
         staleRestarts: 0,
+        priceMaxedItems: new Set(),
     }
     while (itemId) {
         if (driver.isStopped && driver.isStopped()) break
-        const soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
-        if (soldSlot !== null) {
-            await _tapCoord(driver, soldSlot)
-            await driver.sleep(0.1, { compensate: false })
-            await _tapCoord(driver, soldSlot)
-            await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
-            const currentOption = _getItemOption(items, itemId, option)
-            if (activeOption !== currentOption) {
-                await _tapAnchor(driver, anchors.sellOptions[currentOption] || anchors.sellOptions[0])
-                await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
-                activeOption = currentOption
-            }
-            const beforeSold = mutex2.value
-            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
-            if (mutex2.value > beforeSold) {
-                stallState.lastSaleTime = Date.now()
-                stallState.emptyCycles = 0
-            }
-            if (!itemId) break
-            continue
+        if (slotQueue.length === 0) {
+            slotQueue = await _scanStallSlotQueue(driver)
         }
-
-        const emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
-        if (emptySlot != null) {
-            await _tapCoord(driver, emptySlot)
-            await driver.sleep(P('sell.emptySlotDelay'), { compensate: false })
+        if (slotQueue.length > 0) {
+            const slot = slotQueue.shift()
+            if (slot.type === 'sold') {
+                await _tapCoord(driver, slot.coord)
+                await driver.sleep(0.1, { compensate: false })
+                await _tapCoord(driver, slot.coord)
+                await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
+            } else {
+                await _tapCoord(driver, slot.coord)
+                await driver.sleep(P('sell.emptySlotDelay'), { compensate: false })
+            }
             const currentOption = _getItemOption(items, itemId, option)
             if (activeOption !== currentOption) {
                 await _tapAnchor(driver, anchors.sellOptions[currentOption] || anchors.sellOptions[0])
@@ -1020,7 +1068,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                 activeOption = currentOption
             }
             const beforeSold = mutex2.value
-            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
+            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice, stallState)
             if (mutex2.value > beforeSold) {
                 stallState.lastSaleTime = Date.now()
                 stallState.emptyCycles = 0
@@ -1044,6 +1092,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
         }
         await driver.sleep(0.2, { compensate: false })
         if (count < 2) {
+            slotQueue = []
             const g = _getGeometry(driver)
             const sStart = g.resolvePointToScreen(anchors.sellShelfSwipeLeftStart)
             const sEnd = g.resolvePointToScreen(anchors.sellShelfSwipeLeftEnd)
@@ -1057,6 +1106,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
 
         count++
         if (count > 2) {
+            slotQueue = []
             if (removeItems) {
                 while (itemId) {
                     await driver.tapItemOnScreen(_getItemPath(ItemKeys.chuaqc), SlotPositions.quayhang)
@@ -1077,7 +1127,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                                 activeOption = currentOption
                             }
-                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
+                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice, stallState)
                             if (!itemId) break
                             continue
                         }
@@ -1092,7 +1142,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                                 activeOption = currentOption
                             }
-                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice)
+                            itemId = await _sellSelectedItem(driver, option, items, itemId, isAds, mutex2, maxPrice, stallState)
                             if (!itemId) break
                             continue
                         }
@@ -1104,6 +1154,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                             await backToGame(driver)
                             await _tapAnchor(driver, anchors.sellStallOpenButton)
                             await driver.sleep(P('sell.openShopDelay'), { compensate: false })
+                            stallState.priceMaxedItems.clear()
                         }
                         break
                     }
@@ -1119,11 +1170,14 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                 }
                 if (recovery === 'refreshed' || recovery === 'restarted') {
                     activeOption = null
+                    stallState.priceMaxedItems.clear()
+                    slotQueue = []
                     count = 0
                     cnt = mutex2.value
                     continue
                 }
                 await _scrollShopToStart(driver)
+                slotQueue = []
                 count = 0
                 cnt = mutex2.value
                 continue
@@ -1155,49 +1209,44 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
 
     let count = 0
     let cnt = 0
+    let slotQueue = []
     const stallState = {
         lastSaleTime: Date.now(),
         emptyCycles: 0,
         staleRestarts: 0,
+        priceMaxedItems: new Set(),
     }
     while (cnt < quantity) {
         if (driver.isStopped && driver.isStopped()) break
-        const soldSlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
-        if (soldSlot !== null) {
-            await _tapCoord(driver, soldSlot)
-            await driver.sleep(0.1, { compensate: false })
-            await _tapCoord(driver, soldSlot)
-            await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
+        if (slotQueue.length === 0) {
+            slotQueue = await _scanStallSlotQueue(driver)
+        }
+        if (slotQueue.length > 0) {
+            const slot = slotQueue.shift()
+            if (slot.type === 'sold') {
+                await _tapCoord(driver, slot.coord)
+                await driver.sleep(0.1, { compensate: false })
+                await _tapCoord(driver, slot.coord)
+                await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
+            } else {
+                await _tapCoord(driver, slot.coord)
+                await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
+            }
             await _tapAnchor(driver, eventTabAnchor)
             await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
             const eventItemSlot = await driver.tapItemOnScreen(_getItemPath(itemKey), SlotPositions.bando)
             if (eventItemSlot) {
                 driver.appendLog?.(`[Bán sự kiện] Bán ${itemKey}${_formatTappedCoord(driver)}`)
-                await _sell(driver, isAds, maxPrice)
+                const wantMaxPrice = Boolean(maxPrice || driver?.maxSellPrice)
+                const applyMaxPrice = wantMaxPrice && !stallState.priceMaxedItems.has(itemKey)
+                await _sell(driver, isAds, { maxPrice: applyMaxPrice, explicitMaxPrice: true })
+                if (applyMaxPrice) stallState.priceMaxedItems.add(itemKey)
                 cnt++
                 stallState.lastSaleTime = Date.now()
                 stallState.emptyCycles = 0
                 continue
             } else {
-                await driver.press(KeyCode.BACK)
-                continue
-            }
-        }
-        const emptySlot = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
-        if (emptySlot != null) {
-            await _tapCoord(driver, emptySlot)
-            await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
-            await _tapAnchor(driver, eventTabAnchor)
-            await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
-            const eventItemSlot1 = await driver.tapItemOnScreen(_getItemPath(itemKey), SlotPositions.bando)
-            if (eventItemSlot1) {
-                driver.appendLog?.(`[Bán sự kiện] Bán ${itemKey}${_formatTappedCoord(driver)}`)
-                await _sell(driver, isAds, maxPrice)
-                cnt++
-                stallState.lastSaleTime = Date.now()
-                stallState.emptyCycles = 0
-                continue
-            } else {
+                slotQueue = []
                 await driver.press(KeyCode.BACK)
                 continue
             }
@@ -1214,6 +1263,7 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
         }
         await driver.sleep(0.2, { compensate: false })
         if (count < 2) {
+            slotQueue = []
             const g = _getGeometry(driver)
             const sStart = g.resolvePointToScreen(anchors.sellShelfSwipeLeftStart)
             const sEnd = g.resolvePointToScreen(anchors.sellShelfSwipeLeftEnd)
@@ -1225,6 +1275,7 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
         await driver.sleep(P('sell.afterScrollDelay'), { compensate: false })
         count++
         if (count > 2) {
+            slotQueue = []
             stallState.emptyCycles++
             const recovery = await _recoverStaleShop(driver, stallState, {
                 shopAnchor: eventShopAnchor,
@@ -1236,6 +1287,9 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
             if (recovery === 'waited') {
                 const ok = await _reopenShop(driver, eventShopAnchor, false)
                 if (!ok) break
+                stallState.priceMaxedItems.clear()
+            } else if (recovery === 'refreshed' || recovery === 'restarted') {
+                stallState.priceMaxedItems.clear()
             }
             count = 0
             continue

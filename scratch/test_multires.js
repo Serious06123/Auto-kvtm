@@ -381,9 +381,12 @@ async function runMultiResTests() {
         assert.strictEqual(realDriver.accumulatedDelay, 0, 'longPress must not accumulate speed compensation delay')
 
         // 6b. Verify sellItems default (maxPrice=false) does NOT long-press, while { maxPrice: true } and driver.maxSellPrice=true DO
-        const runSellCase = async ({ stepOpts, globalMaxSell }) => {
+        const runSellCase = async ({ stepOpts, globalMaxSell, qty = 1, itemsList = null, loop = true, emptyCyclesBeforeSecond = 0 }) => {
             const events = []
-            let servedSlot = false
+            const items = itemsList ? itemsList.map((x) => ({ ...x })) : [{ key: ProductKeys.traHoaHong, value: qty }]
+            const totalQty = items.reduce((s, x) => s + x.value, 0)
+            let servedSlots = 0
+            let fullChecks = 0
             const gSell = createGeometry(1280, 720)
             const dSell = {
                 width: 1280,
@@ -395,6 +398,7 @@ async function runMultiResTests() {
                 tapAnchor: async (region) => {
                     if (region === UI_ANCHORS.sellQuantityPlusButton) events.push('qty+')
                     else if (region === UI_ANCHORS.sellConfirmButton) events.push('sell')
+                    else if (region === UI_ANCHORS.sellStallOpenButton) events.push('openShop')
                 },
                 longPressAnchor: async (region, holdMs) => {
                     if (region === UI_ANCHORS.sellPricePlusButton) events.push(`price+:${holdMs}`)
@@ -403,17 +407,26 @@ async function runMultiResTests() {
                 press: async () => {},
                 sleep: async () => {},
                 getCoordinateItemOnScreen: async (p) => {
-                    if (!servedSlot && p.includes('o-trong-ban')) {
-                        servedSlot = true
-                        return { x: 30, y: 40, px: 380, py: 280 }
+                    if (p.includes('o-trong-ban')) {
+                        if (servedSlots === 0) {
+                            servedSlots++
+                            return { x: 30, y: 40, px: 380, py: 280 }
+                        }
+                        if (servedSlots < totalQty) {
+                            if (emptyCyclesBeforeSecond > 0 && fullChecks < emptyCyclesBeforeSecond * 3) {
+                                fullChecks++
+                                return null
+                            }
+                            servedSlots++
+                            return { x: 30, y: 40, px: 380, py: 280 }
+                        }
                     }
                     return null
                 },
                 tapItemOnScreen: async () => true,
                 isStopped: () => false,
             }
-            const items = [{ key: ProductKeys.traHoaHong, value: 1 }]
-            await core.sellItems(dSell, SellItemOptions.goods, items, { value: 0 }, { value: 0 }, false, true, true, stepOpts)
+            await core.sellItems(dSell, SellItemOptions.goods, items, { value: 0 }, { value: 0 }, false, true, loop, stepOpts)
             return events
         }
 
@@ -422,13 +435,76 @@ async function runMultiResTests() {
         assert(!defaultEvents.some((e) => e.startsWith('price+:')), 'Default sell (maxPrice=false) MUST NOT long-press price+')
         assert(defaultEvents.includes('sell'), 'Default sell must tap sell confirm')
 
-        const perStepEvents = await runSellCase({ stepOpts: { skipPrepare: true, maxPrice: true }, globalMaxSell: false })
-        assert.strictEqual(perStepEvents.indexOf('price+:3000'), 10, 'Per-step maxPrice must hold price+ for 3000ms right after 10x qty+')
-        assert.strictEqual(perStepEvents[11], 'sell', 'Sell confirm must happen immediately after max price hold')
+        const perStepEvents = await runSellCase({ stepOpts: { skipPrepare: true, maxPrice: true }, globalMaxSell: false, qty: 2 })
+        assert.strictEqual(perStepEvents.filter((e) => e.startsWith('price+:')).length, 1, 'Per-step maxPrice must hold price+ ONLY ONCE per stall session (2 items)')
+        assert.strictEqual(perStepEvents.filter((e) => e === 'sell').length, 2, 'Both items must be sold')
+        assert.strictEqual(perStepEvents.indexOf('price+:3000'), 11, 'price+ hold must happen on first item right after openShop + 10x qty+')
 
-        const globalEvents = await runSellCase({ stepOpts: true, globalMaxSell: true })
-        assert.strictEqual(globalEvents.indexOf('price+:3000'), 10, 'Global driver.maxSellPrice must hold price+ for 3000ms before sell')
-        console.log('  -> PASSED: Max sell price default OFF, per-step ON, and global ON verified.\n')
+        const globalEvents = await runSellCase({ stepOpts: true, globalMaxSell: true, qty: 3 })
+        assert.strictEqual(globalEvents.filter((e) => e.startsWith('price+:')).length, 1, 'Global driver.maxSellPrice must hold price+ ONLY ONCE per item per stall session (3 of same item)')
+        assert.strictEqual(globalEvents.filter((e) => e === 'sell').length, 3, 'All 3 items must be sold')
+
+        // Multiple DIFFERENT items in the same stall session: hold price+ ONCE per distinct itemId!
+        const multiItemEvents = await runSellCase({
+            stepOpts: { skipPrepare: true, maxPrice: true },
+            globalMaxSell: false,
+            itemsList: [
+                { key: ProductKeys.traHoaHong, value: 2 },
+                { key: 'nuoc-dua', value: 2 },
+            ],
+        })
+        assert.strictEqual(multiItemEvents.filter((e) => e === 'sell').length, 4, 'All 4 slots across 2 items must be sold')
+        assert.strictEqual(multiItemEvents.filter((e) => e.startsWith('price+:')).length, 2, 'Must hold price+ ONCE for tra-hoa-hong and ONCE for nuoc-dua')
+        // Verify exact positions: held on slot #1 (tra-hoa-hong #1), skipped on slot #2, held on slot #3 (nuoc-dua #1), skipped on slot #4
+        const holdIndices = multiItemEvents.reduce((acc, e, idx) => (e.startsWith('price+:') ? [...acc, idx] : acc), [])
+        const sellIndices = multiItemEvents.reduce((acc, e, idx) => (e === 'sell' ? [...acc, idx] : acc), [])
+        assert(holdIndices[0] < sellIndices[0], 'Hold #1 must happen before sell #1')
+        assert(holdIndices[1] > sellIndices[1] && holdIndices[1] < sellIndices[2], 'Hold #2 must happen on item B (before sell #3, NOT on item A sell #2)')
+
+        // Closing and reopening stall (new sellItems call = next auto round) must reset and hold price+ again
+        const secondRoundEvents = await runSellCase({ stepOpts: { skipPrepare: true, maxPrice: true }, globalMaxSell: false, qty: 1 })
+        assert.strictEqual(secondRoundEvents.filter((e) => e.startsWith('price+:')).length, 1, 'New auto round / reopened stall must hold price+ again')
+
+        // Soft-refresh reopen inside sellItems must reset priceMaxed so next item holds price+ again
+        saveAll({ 'sell.softRefreshCycles': 1, 'sell.idleWaitWhenFull': 0, 'sell.staleRestartMinutes': 0, 'sell.afterScrollDelay': 0 })
+        const refreshEvents = await runSellCase({ stepOpts: { skipPrepare: true, maxPrice: true }, globalMaxSell: false, qty: 2, loop: false, emptyCyclesBeforeSecond: 1 })
+        assert.strictEqual(refreshEvents.filter((e) => e === 'openShop').length, 2, 'Soft refresh must reopen the stall once')
+        assert.strictEqual(refreshEvents.filter((e) => e.startsWith('price+:')).length, 2, 'Stall reopen during soft refresh must reset and hold price+ again')
+
+        // sellEventItems with quantity=2 must also hold price+ ONLY ONCE per stall session
+        const evEvents = []
+        let evServed = 0
+        const gEv = createGeometry(1280, 720)
+        const dEv = {
+            width: 1280,
+            height: 720,
+            getGeometry: () => gEv,
+            tap: async () => {},
+            tapPx: async () => {},
+            tapAnchor: async (region) => {
+                if (region === UI_ANCHORS.sellConfirmButton) evEvents.push('sell')
+            },
+            longPressAnchor: async (region, holdMs) => {
+                if (region === UI_ANCHORS.sellPricePlusButton) evEvents.push(`price+:${holdMs}`)
+            },
+            actionPx: async () => {},
+            swipe: async () => {},
+            press: async () => {},
+            sleep: async () => {},
+            getCoordinateItemOnScreen: async (p) => {
+                if (p.includes('o-trong-ban') && evServed < 2) {
+                    evServed++
+                    return { x: 30, y: 40, px: 380, py: 280 }
+                }
+                return null
+            },
+            tapItemOnScreen: async () => true,
+            isStopped: () => false,
+        }
+        await core.sellEventItems(dEv, 'event-ga', 2, false, true)
+        assert.strictEqual(evEvents.filter((e) => e === 'sell').length, 2, 'sellEventItems must sell both items')
+        assert.strictEqual(evEvents.filter((e) => e.startsWith('price+:')).length, 1, 'sellEventItems must hold price+ ONLY ONCE per stall session')
+        console.log('  -> PASSED: Max sell price once-per-stall-session, reset on reopen/new round, and sellEventItems verified.\n')
 
         // --- Test M7: Static audit ensuring ZERO raw numeric driver.tap/action calls remain in core.js ---
         console.log('Test M7: Static audit for hardcoded 1000x1000 taps in core.js...')
@@ -571,6 +647,117 @@ async function runMultiResTests() {
         assert.strictEqual(sqDragsPots, 24, '1000x1000 plantTrees(4, 5) must drag across all 24 pots')
         invalidateTemplateCache()
         console.log('  -> PASSED: Unified Gate 0 on 1000x1000 verified (4 floors, single item/, launcher, bug head).\n')
+
+        // --- Test M9: Batch stall slot queue cache (1 screenshot scans all sold + empty slots) ---
+        console.log('Test M9: Batch stall slot queue cache in sellItems & sellEventItems...')
+        saveAll({
+            'sell.openShopDelay': 0,
+            'sell.afterScrollToStartDelay': 0,
+            'sell.afterScrollDelay': 0,
+            'sell.emptySlotDelay': 0,
+            'sell.selectSlotDelay': 0,
+            'sell.collectMoneyDelay': 0,
+            'sell.maxPriceHoldMs': 3000,
+        })
+        const soldTpl = await Jimp.read(path.resolve(__dirname, '../server/src/games/sky-garden/item/o-da-ban.png'))
+        const emptyTpl = await Jimp.read(path.resolve(__dirname, '../server/src/games/sky-garden/item/o-trong-ban.png'))
+        const makeStallFrame = async (soldPts, emptyPts) => {
+            const c = new Jimp(1280, 720, 0x775533ff)
+            for (const [x, y] of soldPts) c.composite(soldTpl, x, y)
+            for (const [x, y] of emptyPts) c.composite(emptyTpl, x, y)
+            return await c.getBufferAsync(Jimp.MIME_PNG)
+        }
+        // Inside quayhang FIXED_CENTER (-395, -230, 790, 520) on 1280x720 => [245..1035, 130..650]
+        const framePage1 = await makeStallFrame(
+            [[650, 420], [320, 200], [520, 200]], // intentionally unsorted order
+            [[760, 200]]
+        )
+        const frameEmpty = await makeStallFrame([], [])
+        const framePage2 = await makeStallFrame([], [[420, 420]])
+
+        let shotIdx = 0
+        const seqFrames = [framePage1, frameEmpty, framePage2, frameEmpty]
+        const tappedOrder = []
+        const priceHolds = []
+        const gBatch = createGeometry(1280, 720)
+        const batchDriver = {
+            width: 1280,
+            height: 720,
+            getGeometry: () => gBatch,
+            syncWindowSize: () => {},
+            screenshot: async () => seqFrames[Math.min(shotIdx++, seqFrames.length - 1)],
+            tap: async () => {},
+            tapPx: async (x, y) => {
+                // Only record slot taps inside quayhang (ignore category tabs & stall open button)
+                if (x >= 260 && x <= 900 && y >= 150 && y <= 550) {
+                    tappedOrder.push(`${Math.round(x)},${Math.round(y)}`)
+                }
+            },
+            tapAnchor: async () => {},
+            longPressAnchor: async (region, holdMs) => {
+                if (region === UI_ANCHORS.sellPricePlusButton) priceHolds.push(holdMs)
+            },
+            actionPx: async () => {},
+            press: async () => {},
+            sleep: async () => {},
+            getCoordinateItemOnScreen: async () => null,
+            tapItemOnScreen: async () => true,
+            isStopped: () => false,
+        }
+        const m2Batch = { value: 0 }
+        await core.sellItems(
+            batchDriver,
+            SellItemOptions.goods,
+            [{ key: ProductKeys.traHoaHong, value: 5 }],
+            { value: 0 },
+            m2Batch,
+            false,
+            false,
+            true,
+            { skipPrepare: true, maxPrice: true }
+        )
+        assert.strictEqual(m2Batch.value, 5, `Expected 5 items sold across 2 pages, got ${m2Batch.value}`)
+        assert.strictEqual(shotIdx, 3, `Expected 3 screenshots total (page1 + recheck empty + page2), got ${shotIdx}`)
+        assert.strictEqual(priceHolds.length, 1, `Expected max price hold ONCE across all 5 cached slots, got ${priceHolds.length}`)
+        // Verify sold slots tapped twice each in top->bottom, left->right order BEFORE empty slot!
+        const cx = (x) => x + Math.floor(soldTpl.bitmap.width / 2)
+        const cy = (y) => y + Math.floor(soldTpl.bitmap.height / 2)
+        const ecx = (x) => x + Math.floor(emptyTpl.bitmap.width / 2)
+        const ecy = (y) => y + Math.floor(emptyTpl.bitmap.height / 2)
+        assert.deepStrictEqual(tappedOrder, [
+            `${cx(320)},${cy(200)}`, `${cx(320)},${cy(200)}`,
+            `${cx(520)},${cy(200)}`, `${cx(520)},${cy(200)}`,
+            `${cx(650)},${cy(420)}`, `${cx(650)},${cy(420)}`,
+            `${ecx(760)},${ecy(200)}`,
+            `${ecx(420)},${ecy(420)}`,
+        ])
+
+        // sellEventItems: 3 sold slots on 1 screenshot -> exits at quantity=3 with EXACTLY 1 screenshot!
+        const evFrame = await makeStallFrame([[320, 200], [520, 200], [650, 420]], [])
+        let evShots = 0
+        let evSells = 0
+        const evBatchDriver = {
+            width: 1280,
+            height: 720,
+            getGeometry: () => gBatch,
+            syncWindowSize: () => {},
+            screenshot: async () => { evShots++; return evFrame },
+            tap: async () => {},
+            tapPx: async () => {},
+            tapAnchor: async (r) => { if (r === UI_ANCHORS.sellConfirmButton) evSells++ },
+            actionPx: async () => {},
+            swipe: async () => {},
+            press: async () => {},
+            sleep: async () => {},
+            getCoordinateItemOnScreen: async () => null,
+            tapItemOnScreen: async () => true,
+            isStopped: () => false,
+        }
+        await core.sellEventItems(evBatchDriver, 'event-ga', 3, false)
+        assert.strictEqual(evSells, 3, 'sellEventItems must sell all 3 cached sold slots')
+        assert.strictEqual(evShots, 1, `sellEventItems must take ONLY 1 screenshot for 3 cached slots, got ${evShots}`)
+        invalidateTemplateCache()
+        console.log('  -> PASSED: Batch stall slot queue cache verified (1 screenshot/page, sold-first sorted order, cache cleared on swipe).\n')
 
         console.log('====================================================')
         console.log('ALL MULTI-RESOLUTION GATE 0 TESTS PASSED SUCCESSFULLY!')
