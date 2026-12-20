@@ -4,10 +4,7 @@
         "date": "2026-12-20",
         "changes": [
             "Bổ sung chế độ tương thích ngược 1000x1000 (1:1) chuẩn v4.0.1: tự động nhận diện tỷ lệ 1:1, dùng bộ 143 ảnh gốc item_1000/, khôi phục thao tác kéo 4 tầng một lần, sửa tọa độ nút Ở lại (57.2%, 60.2%), cuộn Launcher mới tìm game1 và đồng bộ ngưỡng nhận diện Giao Hàng Cú.",
-            "Thêm tính năng tự động Xe bò (Truck, tự mở bao + bấm Đóng bao hàng + Giao hàng), Khinh khí cầu (Airship, dò động 6/8 thùng theo cấp) và nâng cấp Giao Hàng Cú (mặc định tắt toàn bộ, an toàn cho người dùng cũ).",
-            "Thêm hệ thống phối hợp 2 máy: Acc chạy (nhờ cấp đồ) ↔ Acc cung cấp vật phẩm (trực tầng trệt, tự về tầng trệt mở quầy, reset số lượng bằng nút -, tắt QC, giá thường), tự cuộn danh sách Bạn bè về đầu, hỗ trợ Hybrid khi thiếu hàng và công thức cộng dồn kho dùng chung chuẩn (totalNeed - have).",
-            "Bổ sung chốt chặn cứng chống bấm nhầm nút xanh có biểu tượng Kim cương (KC) khi đóng bao/thùng hàng; thêm nhận diện nút KC bỏ qua hồi chiêu (chỉ chạy khi bật tùy chọn, mặc định tắt) và tự động kéo icon nổi con cáo xám lên góc trên tránh che lưới Kho.",
-            "Import sẵn 125 icon vật phẩm chuẩn 1.0x (gồm 64 icon từ Auto-kvtm-klickr như duas-say, bo-cuc, bo-lai...) kèm 63 ảnh icons_bando/ nền nâu, thêm POST /ocr_batch và card Web UI 'Bộ Icon Đơn Hàng'."
+            "Đang phát triển (mặc định tắt): Xe bò, Khinh khí cầu, nâng cấp Giao Hàng Cú, phối hợp 2 máy (Acc chạy ↔ Acc cung cấp vật phẩm) và bộ icon đơn hàng."
         ]
     },
     {
