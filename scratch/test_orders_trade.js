@@ -263,6 +263,18 @@ async function runTests() {
         }
     })
 
+    // T6: Fox overlay detection (Sobel edge) finds left-obstructing icon & ignores already-parked / clean screens
+    if (fs.existsSync(path.join(SCRATCH_DIR, 'live_5555_bando_goods.png')) && fs.existsSync(path.join(SCRATCH_DIR, 'fox_after_drag_top.png'))) {
+        await check('T6 findFloatingOverlayLeft detects obstructing fox and ignores parked/clean screens', async () => {
+            const stuckBuf = fs.readFileSync(path.join(SCRATCH_DIR, 'live_5555_bando_goods.png'))
+            const parkedBuf = fs.readFileSync(path.join(SCRATCH_DIR, 'fox_after_drag_top.png'))
+            const hit = await core.findFloatingOverlayLeft(stuckBuf, createGeometry(1280, 720))
+            assert(hit && hit.score >= 0.70 && hit.x < 120, `Expected fox hit on left edge, got ${JSON.stringify(hit)}`)
+            const none = await core.findFloatingOverlayLeft(parkedBuf, createGeometry(1280, 720))
+            assert.strictEqual(none, null, `Parked fox at top-center should NOT trigger drag: ${JSON.stringify(none)}`)
+        })
+    }
+
     console.log(`\nALL ${passed} ORDER/TRADE TESTS PASSED!`)
 }
 

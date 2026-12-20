@@ -7,6 +7,8 @@ const tradeCoordinator = require('../../engine/tradeCoordinator')
 const { TradeState } = require('../../engine/tradeCoordinator')
 const { analyzeOrderSlots, detectOwlDynamicSlots, detectAirshipDynamicSlots } = require('./orderReader')
 const { getBandoTemplatePath } = require('./itemMatcher')
+const Jimp = require('jimp')
+const { cv } = require('opencv-wasm')
 const fs = require('fs')
 const {
     DelayTime,
@@ -286,6 +288,7 @@ const openGame = async (driver, _retryDepth = 0) => {
 
     await backToGame(driver)
     _resetFloorTracking(driver)
+    await parkFloatingOverlay(driver)
 }
 
 const openChests = async (driver, skipPrepare = false) => {
@@ -2243,6 +2246,104 @@ const khinhKhiCau = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare 
     })
 }
 
+const FOX_OVERLAY_PATH = resolve(__dirname, './icons_ui/fox-overlay.png')
+
+const _toSobelEdgeMat = (jimpImg) => {
+    const rgba = cv.matFromImageData(jimpImg.bitmap)
+    const gray = new cv.Mat()
+    const gx = new cv.Mat()
+    const gy = new cv.Mat()
+    const mag = new cv.Mat()
+    try {
+        cv.cvtColor(rgba, gray, cv.COLOR_RGBA2GRAY)
+        cv.Sobel(gray, gx, cv.CV_32F, 1, 0, 3)
+        cv.Sobel(gray, gy, cv.CV_32F, 0, 1, 3)
+        cv.magnitude(gx, gy, mag)
+        return mag
+    } finally {
+        rgba.delete()
+        gray.delete()
+        gx.delete()
+        gy.delete()
+    }
+}
+
+/**
+ * Detect a draggable floating fox overlay stuck along the left screen edge (e.g. covering Kho grid cell 0)
+ * using Sobel edge matching (robust against semi-transparent background tint) and drag it to top-center sky.
+ */
+const findFloatingOverlayLeft = async (screenshotBuf, geometry = null, threshold = 0.58) => {
+    if (!screenshotBuf || !fs.existsSync(FOX_OVERLAY_PATH)) return null
+    const img = Buffer.isBuffer(screenshotBuf) ? await Jimp.read(screenshotBuf) : screenshotBuf
+    const g = geometry || createGeometry(img.bitmap.width, img.bitmap.height)
+    const searchW = Math.max(80, Math.round(img.bitmap.width * 0.24))
+    const searchH = Math.max(120, Math.round(img.bitmap.height * 0.62))
+    const roi = img.clone().crop(0, 0, Math.min(img.bitmap.width, searchW), Math.min(img.bitmap.height, searchH))
+    const tplRaw = await Jimp.read(FOX_OVERLAY_PATH)
+
+    let srcEdge = null
+    let best = { score: 0, x: 0, y: 0, scale: 1 }
+    try {
+        srcEdge = _toSobelEdgeMat(roi)
+        const baseScale = g.renderScale || 1
+        const scales = [0.85, 0.95, 1.0, 1.1, 1.25].map((v) => v * baseScale)
+        for (const s of scales) {
+            const tw = Math.max(20, Math.round(tplRaw.bitmap.width * s))
+            const th = Math.max(20, Math.round(tplRaw.bitmap.height * s))
+            if (tw > srcEdge.cols || th > srcEdge.rows) continue
+            const scaled = Math.abs(s - 1) <= 0.02 ? tplRaw : tplRaw.clone().resize(tw, th)
+            const tEdge = _toSobelEdgeMat(scaled)
+            const res = new cv.Mat()
+            try {
+                cv.matchTemplate(srcEdge, tEdge, res, cv.TM_CCOEFF_NORMED)
+                const mm = cv.minMaxLoc(res)
+                if (mm.maxVal > best.score) {
+                    best = {
+                        score: mm.maxVal,
+                        x: mm.maxLoc.x + Math.round(tw / 2),
+                        y: mm.maxLoc.y + Math.round(th / 2),
+                        scale: Number(s.toFixed(2)),
+                    }
+                }
+            } finally {
+                tEdge.delete()
+                res.delete()
+            }
+        }
+    } finally {
+        srcEdge && srcEdge.delete()
+    }
+
+    // Only treat as obstructing when below the top safe bar (y > 10% height)
+    if (best.score >= threshold && best.y > img.bitmap.height * 0.10) {
+        return best
+    }
+    return null
+}
+
+const parkFloatingOverlay = async (driver) => {
+    try {
+        if (!fs.existsSync(FOX_OVERLAY_PATH)) return false
+        const buf = await _captureScreenshotBuffer(driver)
+        if (!buf) return false
+        const g = _getGeometry(driver)
+        const hit = await findFloatingOverlayLeft(buf, g)
+        if (!hit) return false
+        const destX = Math.round(g.rawWidth * 0.5)
+        const destY = Math.round(g.rawHeight * 0.06)
+        driver.appendLog?.(`[UI] Phát hiện icon nổi che góc trái (${hit.x}, ${hit.y}, score=${hit.score.toFixed(2)}) -> kéo lên (${destX}, ${destY}).`)
+        await _actionPx(driver, [
+            { duration: 0, x: hit.x, y: hit.y },
+            { duration: 500, x: destX, y: destY },
+        ])
+        await driver.sleep(0.4, { compensate: false })
+        driver._foxParked = true
+        return true
+    } catch (_) {
+        return false
+    }
+}
+
 const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
     const supId = driver.deviceId || 'unknown'
     const pollMs = Math.max(300, Math.min(5000, Number(P('trade.supplierLoopPollMs')) || 1000))
@@ -2321,6 +2422,9 @@ const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
                     const optIdx = Number.isFinite(Number(item.option)) ? Number(item.option) : SellItemOptions.goods
                     await _tapAnchor(driver, anchors.sellOptions[optIdx] || anchors.sellOptions[SellItemOptions.goods])
                     await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
+                    if (!driver._foxParked) {
+                        await parkFloatingOverlay(driver)
+                    }
 
                     const bandoRate = tplPath.includes('icons_bando')
                         ? Math.min(Number(P('image.defaultMatchRate')) || 0.85, 0.70)
@@ -2591,3 +2695,5 @@ const _sell = async (driver, isAds = true, maxPriceOrOpts = false) => {
 }
 
 module.exports._sell = _sell
+module.exports.findFloatingOverlayLeft = findFloatingOverlayLeft
+module.exports.parkFloatingOverlay = parkFloatingOverlay
