@@ -262,7 +262,7 @@ const openGame = async (driver, _retryDepth = 0) => {
         await driver.press(KeyCode.BACK)
         await driver.sleep(0.6, { compensate: false })
     }
-    await _tapAnchor(driver, gardenAnchors.openGameStayButton || gardenAnchors.quitStayButton)
+    await _tapAnchor(driver, gardenAnchors.quitStayButton)
     await driver.sleep(1, { compensate: false })
 
     let inGarden = false
@@ -300,19 +300,13 @@ const openChests = async (driver, skipPrepare = false) => {
     const anchors = _getAnchors(driver)
     const chestHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chest), SlotPositions.moruong)
     if (chestHit) {
-        if (g.isSquare1to1) {
-            await _tapAnchor(driver, anchors.chestTapPrimary)
-            await driver.sleep(0.2, { compensate: false })
-            await _tapAnchor(driver, anchors.chestTapPrimary)
-        } else {
-            // Bong bóng rương nằm phía trên thân tàu hải tặc ~72 design px -> bấm vào thân tàu ngay dưới bong bóng
-            const bubblePx = _coordToPx(driver, chestHit)
-            const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
-            const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
-            await _tapPx(driver, shipX, shipY)
-            await driver.sleep(0.2, { compensate: false })
-            await _tapPx(driver, shipX, shipY)
-        }
+        // Bong bóng rương nằm phía trên thân tàu hải tặc ~72 design px -> bấm vào thân tàu ngay dưới bong bóng
+        const bubblePx = _coordToPx(driver, chestHit)
+        const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
+        const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
+        await _tapPx(driver, shipX, shipY)
+        await driver.sleep(0.2, { compensate: false })
+        await _tapPx(driver, shipX, shipY)
         await driver.sleep(0.5, { compensate: false })
         await _tapAnchor(driver, anchors.chestTapSecondary)
         await driver.sleep(0.2, { compensate: false })
@@ -326,18 +320,12 @@ const openChests = async (driver, skipPrepare = false) => {
     } else {
         const chestAltHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chest1), SlotPositions.moruong)
         if (chestAltHit) {
-            if (g.isSquare1to1) {
-                await _tapAnchor(driver, anchors.chestAltPrimary)
-                await driver.sleep(0.2, { compensate: false })
-                await _tapAnchor(driver, anchors.chestAltPrimary)
-            } else {
-                const bubblePx = _coordToPx(driver, chestAltHit)
-                const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
-                const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
-                await _tapPx(driver, shipX, shipY)
-                await driver.sleep(0.2, { compensate: false })
-                await _tapPx(driver, shipX, shipY)
-            }
+            const bubblePx = _coordToPx(driver, chestAltHit)
+            const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
+            const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
+            await _tapPx(driver, shipX, shipY)
+            await driver.sleep(0.2, { compensate: false })
+            await _tapPx(driver, shipX, shipY)
             await driver.sleep(0.5, { compensate: false })
             await _tapAnchor(driver, anchors.chestAltSecondary)
             await driver.sleep(0.2, { compensate: false })
@@ -401,24 +389,19 @@ const goDownLast = async (driver) => {
     }
     await driver.sleep(P('scroll.delayAfterScroll'), { compensate: false })
 
-    const g = _getGeometry(driver)
     const anchors = _getAnchors(driver)
-    if (g.isSquare1to1) {
-        await _tapAnchor(driver, anchors.groundReturnButton)
+    let xuongDayHit = null
+    try {
+        if (typeof driver.getCoordinateItemOnScreen === 'function') {
+            xuongDayHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.goDownLast), SlotPositions.xuongday)
+        }
+    } catch (_) {
+        xuongDayHit = null
+    }
+    if (xuongDayHit) {
+        await _tapCoord(driver, xuongDayHit)
     } else {
-        let xuongDayHit = null
-        try {
-            if (typeof driver.getCoordinateItemOnScreen === 'function') {
-                xuongDayHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.goDownLast), SlotPositions.xuongday)
-            }
-        } catch (_) {
-            xuongDayHit = null
-        }
-        if (xuongDayHit) {
-            await _tapCoord(driver, xuongDayHit)
-        } else {
-            await _tapAnchor(driver, anchors.groundReturnButton)
-        }
+        await _tapAnchor(driver, anchors.groundReturnButton)
     }
 
     const sleepTime = Math.min(
@@ -450,8 +433,6 @@ const _buildVisiblePotPointsPx = (driver, floorCount, lastFloorPot) => {
 
 const _harvestVisibleChunk = async (driver, mutex, chunkFloors, lastFloorPot, skipBackToGame = false) => {
     if (mutex.value >= 1) return
-    const g = _getGeometry(driver)
-    const anchors = _getAnchors(driver)
     const floorEngine = _getFloorEngine(driver)
     const row0 = floorEngine.resolveRow(0)
     const openerPot = row0.openerPot || row0.potCenters[0]
@@ -479,9 +460,7 @@ const _harvestVisibleChunk = async (driver, mutex, chunkFloors, lastFloorPot, sk
     }
 
     if (basketCoord && count <= P('plant.harvestMaxRetry')) {
-        const startPx = g.isSquare1to1
-            ? g.resolvePointToScreen(anchors.defaultBasketFallback)
-            : _coordToPx(driver, basketCoord)
+        const startPx = _coordToPx(driver, basketCoord)
         const potPoints = _buildVisiblePotPointsPx(driver, chunkFloors, lastFloorPot).map((p) => ({
             duration,
             x: p.x,
@@ -549,8 +528,8 @@ const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorInd
     if (votxanh) {
         console.log(`Đã phát hiện thấy Vợt Xanh! Tiến hành kéo vợt bắt bọ.`)
         const netPx = _coordToPx(driver, votxanh)
-        const offsetX = g.isSquare1to1 ? Math.round(g.rawWidth * 0.02) : Math.round(16 * g.renderScale)
-        const offsetY = g.isSquare1to1 ? Math.round(g.rawHeight * 0.01) : Math.round(10 * g.renderScale)
+        const offsetX = Math.round(16 * g.renderScale)
+        const offsetY = Math.round(10 * g.renderScale)
         const pointList = [
             { duration: 0, x: netPx.x, y: netPx.y },
             {
@@ -624,11 +603,8 @@ const findbugonfloor = async (driver, BugKeys) => {
     await goUp(driver, 1)
     await driver.sleep(1, { compensate: false })
 
-    const gBug = _getGeometry(driver)
-    const batchSize = _getVisibleFloors(driver) // 2 cho 16:9 & 4:3, 4 cho 1:1 (1000x1000)
-    const bugStepParam = gBug.isSquare1to1
-        ? (Number(P('bug.floorRowHeight')) || 220)
-        : (Number(P('bug.floorStepDesignPx')) || 282)
+    const batchSize = _getVisibleFloors(driver) // 2 cho 16:9 & 4:3, 4 cho màn cao như 1:1 (1000x1000 -> 1280x1280)
+    const bugStepParam = Number(P('bug.floorStepDesignPx')) || 282
     let currentFloor = 1
     let totalCaught = 0
     let totalDetectedThisRun = 0
@@ -1126,7 +1102,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                             await driver.press(KeyCode.BACK)
                         } else {
                             await backToGame(driver)
-                            await _tapAnchor(driver, anchors.sellEventStallOpenButton || anchors.sellStallOpenButton)
+                            await _tapAnchor(driver, anchors.sellStallOpenButton)
                             await driver.sleep(P('sell.openShopDelay'), { compensate: false })
                         }
                         break
@@ -1172,7 +1148,7 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
     await goDownLast(driver)
     const anchors = _getAnchors(driver)
     const eventTabAnchor = anchors.sellOptions[SellItemOptions.events]
-    const eventShopAnchor = anchors.sellEventStallOpenButton || anchors.sellStallOpenButton
+    const eventShopAnchor = anchors.sellStallOpenButton
 
     await _tapAnchor(driver, eventShopAnchor)
     await driver.sleep(P('sell.openShopDelay'), { compensate: false })
@@ -1231,16 +1207,16 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
             if (chuaqc) {
                 await _tapCoord(driver, chuaqc)
                 await driver.sleep(0.5, { compensate: false })
-                await _tapAnchor(driver, anchors.sellEventAdsBoostConfirmButton || anchors.sellAdsBoostConfirmButton)
+                await _tapAnchor(driver, anchors.sellAdsBoostConfirmButton)
                 await driver.sleep(0.5, { compensate: false })
-                await _tapAnchor(driver, anchors.sellEventAdsBoostCloseButton || anchors.sellAdsBoostCloseButton)
+                await _tapAnchor(driver, anchors.sellAdsBoostCloseButton)
             }
         }
         await driver.sleep(0.2, { compensate: false })
         if (count < 2) {
             const g = _getGeometry(driver)
-            const sStart = g.resolvePointToScreen(anchors.sellEventShelfSwipeLeftStart || anchors.sellShelfSwipeLeftStart)
-            const sEnd = g.resolvePointToScreen(anchors.sellEventShelfSwipeLeftEnd || anchors.sellShelfSwipeLeftEnd)
+            const sStart = g.resolvePointToScreen(anchors.sellShelfSwipeLeftStart)
+            const sEnd = g.resolvePointToScreen(anchors.sellShelfSwipeLeftEnd)
             await _actionPx(driver, [
                 { duration: 0, x: sStart.x, y: sStart.y },
                 { duration: P('sell.eventScrollDuration'), x: sEnd.x, y: sEnd.y },
@@ -1915,7 +1891,7 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
 
             const g = _getGeometry(driver)
             const detailRect = getOwlDetailRect(g)
-            const scale = g.isSquare1to1 ? g.squareScale : g.renderScale
+            const scale = g.renderScale
             const buf = await _captureScreenshotBuffer(driver)
             if (!buf) break
             const allSlots = await detectOwlDynamicSlots(buf, detailRect, scale)
@@ -2050,7 +2026,7 @@ const findGreenPackConfirmButton = async (screenshotBuf, geometry = null) => {
     const h = img.bitmap.height
     const data = img.bitmap.data
     const g = geometry || createGeometry(w, h)
-    const scale = g.isSquare1to1 ? g.squareScale : (g.renderScale || 1)
+    const scale = g.renderScale || 1
     const minRun = Math.max(45, Math.round(75 * scale))
     const maxGap = Math.max(10, Math.round(18 * scale))
     const minH = Math.max(10, Math.round(14 * scale))
@@ -2191,7 +2167,7 @@ const findGemSkipButton = async (screenshotBuf, geometry = null) => {
     const h = img.bitmap.height
     const data = img.bitmap.data
     const g = geometry || createGeometry(w, h)
-    const scale = g.isSquare1to1 ? g.squareScale : (g.renderScale || 1)
+    const scale = g.renderScale || 1
 
     const isGemPx = (r, gv, b) => r >= 185 && gv <= 105 && b >= 175 && r - gv >= 85 && b - gv >= 75
     const isBtnGreen = (r, gv, b) => gv >= 165 && r < 115 && b < 55 && gv - r >= 90
@@ -2479,8 +2455,7 @@ const khinhKhiCau = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare 
         cancelAnchor: 'airshipCancelButton',
         getSlotsFn: getAirshipSlotSpecs,
         getSlotsAsyncFn: async (buf, g) => {
-            const geomScale = g.isSquare1to1 ? g.squareScale : g.renderScale
-            return await detectAirshipDynamicSlots(buf, getAirshipShelfRect(g), geomScale, g.renderScale)
+            return await detectAirshipDynamicSlots(buf, getAirshipShelfRect(g), g.renderScale)
         },
         policy: gameOptions.khinhKhiCauOnMissing || 'hybrid',
     })
@@ -2721,9 +2696,7 @@ const vongQuayHeFree = async (driver, skipPrepare = false) => {
     if (iconFree) {
         const g = _getGeometry(driver)
         const freePx = _coordToPx(driver, iconFree)
-        const wheelOffsetPx = g.isSquare1to1
-            ? Math.round(g.rawHeight * 0.05)
-            : Math.round(42 * g.renderScale)
+        const wheelOffsetPx = Math.round(42 * g.renderScale)
         await _tapPx(driver, freePx.x, Math.min(g.rawHeight - 1, freePx.y + wheelOffsetPx))
         await driver.sleep(1.5, { compensate: false })
 

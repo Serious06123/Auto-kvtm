@@ -75,30 +75,24 @@ def run_ocr():
             ch = max(1, min(h - cy, int(round(float(crop_rect['h'])))))
             cropped = img[cy:cy + ch, cx:cx + cw]
         else:
-            # Fallback: hỗ trợ cả 1:1 (1000x1000 cũ) lẫn Gate 0 đa độ phân giải
-            aspect = max(w, h) / float(max(1, min(w, h)))
-            if abs(aspect - 1.0) < 0.05:
-                img_1000 = cv2.resize(img, (1000, 1000)) if (w != 1000 or h != 1000) else img
-                cropped = img_1000[405:430, 17:242]
+            # Fallback tự tính theo Gate 0 FIXED_CENTER readkho (dx=-622..-324, dy=-119..-87)
+            landscape_w = max(w, h)
+            landscape_h = min(w, h)
+            render_scale = min(landscape_w / 1280.0, landscape_h / 600.0)
+            design_w = max(1, int(round(landscape_w / render_scale)))
+            design_h = max(1, int(round(landscape_h / render_scale)))
+            d_left = max(0, int(round(design_w / 2.0 - 622)))
+            d_top = max(0, int(round(design_h / 2.0 - 119)))
+            d_w = 298
+            d_h = 32
+            sx = max(0, min(landscape_w - 1, int(round(d_left * render_scale))))
+            sy = max(0, min(landscape_h - 1, int(round(d_top * render_scale))))
+            sw = max(1, min(landscape_w - sx, int(round(d_w * render_scale))))
+            sh = max(1, min(landscape_h - sy, int(round(d_h * render_scale))))
+            if w >= h:
+                cropped = img[sy:sy + sh, sx:sx + sw]
             else:
-                # Fallback tự tính theo Gate 0 FIXED_CENTER readkho (dx=-622..-324, dy=-119..-87)
-                landscape_w = max(w, h)
-                landscape_h = min(w, h)
-                render_scale = min(landscape_w / 1280.0, landscape_h / 600.0)
-                design_w = max(1, int(round(landscape_w / render_scale)))
-                design_h = max(1, int(round(landscape_h / render_scale)))
-                d_left = max(0, int(round(design_w / 2.0 - 622)))
-                d_top = max(0, int(round(design_h / 2.0 - 119)))
-                d_w = 298
-                d_h = 32
-                sx = max(0, min(landscape_w - 1, int(round(d_left * render_scale))))
-                sy = max(0, min(landscape_h - 1, int(round(d_top * render_scale))))
-                sw = max(1, min(landscape_w - sx, int(round(d_w * render_scale))))
-                sh = max(1, min(landscape_h - sy, int(round(d_h * render_scale))))
-                if w >= h:
-                    cropped = img[sy:sy + sh, sx:sx + sw]
-                else:
-                    cropped = img[sx:sx + sw, sy:sy + sh]
+                cropped = img[sx:sx + sw, sy:sy + sh]
 
         # Phóng đại 2x nếu dải chữ số nhỏ (VD màn hình 800x600 / 1024x768) giúp EasyOCR đọc nét hơn
         upscale_min_h = int(data.get('upscale_min_h', 42)) if isinstance(data, dict) else 42

@@ -435,8 +435,7 @@ async function detectOwlDynamicSlots(screenshotInput, detailAreaRect, scale = 1.
  * by locating outlined have/need digit labels inside the Airship wooden shelf.
  */
 async function detectAirshipDynamicSlots(screenshotInput, shelfRect, geomScale = 1.0, iconRenderScale = null) {
-    // icons/ catalog is always normalized to Gate 0 1.0x (1280x600 design), so scale icon matching by renderScale (0.78125 on 1000x1000),
-    // while box pixel geometry uses geomScale (1.0 on 1000x1000, renderScale on Gate 0).
+    // icons/ catalog is normalized to Gate 0 1.0x (1280x600 design), so both geometry and icon matching use renderScale.
     const iconScale = iconRenderScale !== null && Number.isFinite(Number(iconRenderScale)) ? Number(iconRenderScale) : geomScale
     const airshipScales = [0.64, 0.72, 0.79, 0.87, 0.95].map((v) => Number((v * iconScale).toFixed(3)))
     const ratio = iconScale / Math.max(0.1, geomScale)

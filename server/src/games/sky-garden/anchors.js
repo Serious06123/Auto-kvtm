@@ -175,189 +175,20 @@ const UI_ANCHORS = {
     loginSkipTap: { mode: AnchorMode.DYNAMIC_PERCENT, x: 97.1, y: 97.1, w: 0.001, h: 0.001 },
 }
 
-// ===== Native 1:1 (1000x1000) Legacy Compatibility Anchors (exact v4.0.1 parity) =====
-
-const pctPoint = (x, y) => ({ mode: AnchorMode.DYNAMIC_PERCENT, x, y, w: 0.001, h: 0.001 })
-const pctRect = (x, y, w, h) => ({ mode: AnchorMode.DYNAMIC_PERCENT, x, y, w, h })
-
-const LEGACY_1000_ROI_ANCHORS = {
-    '1': pctRect(0, 0, 50, 50),
-    '2': pctRect(50, 0, 50, 50),
-    '3': pctRect(0, 50, 50, 50),
-    '4': pctRect(50, 50, 50, 50),
-    '12': pctRect(0, 0, 100, 50),
-    '34': pctRect(0, 50, 100, 50),
-    '13': pctRect(0, 0, 50, 100),
-    '24': pctRect(50, 0, 50, 100),
-
-    caytrong: pctRect(17.6, 78.0, 23.4, 15.6),
-    thuhoach: pctRect(28.1, 75.0, 10.0, 10.3),
-    bando: pctRect(1.5, 34.3, 40.0, 40.0),
-    quayhang: pctRect(20.0, 34.1, 60.0, 40.0),
-    moruong: pctRect(29.3, 51.0, 20.0, 20.0),
-    // v4.0.1 makeItems searched emptyProductionSlot in p3 ([0,500..500,1000])
-    sanxuat: pctRect(0, 50, 50, 50),
-    // Cover both v4.0.1 fullkho (172,301,582,304) and p1 (0,0,500,500)
-    fullkho: pctRect(0, 0, 78.0, 62.0),
-    kc: pctRect(85.0, 59.0, 15.0, 31.0),
-    cam: pctRect(54.0, 85.0, 46.0, 15.0),
-    xuongday: pctRect(40.0, 92.0, 22.0, 8.0),
-    batbo: pctRect(27.5, 51.7, 55.0, 45.4),
-    readkho: pctRect(1.7, 40.5, 22.5, 2.5),
-    giaohangcu: pctRect(49.2, 31.2, 34.5, 35.9),
-    kimcuongcu: pctRect(14.9, 64.6, 21.7, 7.5),
-    owldetail: pctRect(13.5, 33.5, 29.0, 19.5),
-    airshipshelf: pctRect(13.0, 34.0, 62.0, 28.0),
-    chuhefree: pctRect(67.5, 85.8, 11.5, 12.5),
-    chuhequay: pctRect(45.3, 47.1, 9.7, 6.8),
-}
-
-const LEGACY_1000_UI_ANCHORS = {
-    // Verified live on LDPlayer 14 1000x1000: green "Ở lại" button is [519..625, 588..616] -> center (572, 602)
-    quitStayButton: pctPoint(57.2, 60.2),
-    openGameStayButton: pctPoint(57.2, 60.2),
-    trayDismissSafeTap: pctPoint(94.6, 4.6),
-    closeTopRightSafeTap: pctPoint(94.6, 4.6),
-    groundReturnButton: pctPoint(50.63, 97.78),
-
-    sellStallOpenButton: pctPoint(64.3, 85.5),
-    sellEventStallOpenButton: pctPoint(66.25, 83.7),
-    warehouseOpenButton: pctPoint(80.0, 84.4),
-    owlOpenButton: pctPoint(95.5, 4.6),
-    truckOpenButton: pctPoint(35.5, 89.5),
-    airshipOpenButton: pctPoint(53.5, 81.5),
-
-    truckCloseButton: pctPoint(83.2, 33.1),
-    truckCancelButton: pctPoint(71.7, 66.0),
-
-    airshipCloseButton: pctPoint(76.0, 31.3),
-    airshipCancelButton: pctPoint(64.9, 67.4),
-
-    owlDeleteButton: pctPoint(21.9, 69.5),
-    owlDeliverButton: pctPoint(30.7, 69.2),
-    owlCloseButton: pctPoint(83.2, 28.8),
-
-    friendsTabFacebook: pctPoint(25.3, 72.8),
-    friendsTabFriends: pctPoint(44.0, 72.6),
-
-    chestTapPrimary: pctPoint(37.0, 62.7),
-    chestTapSecondary: pctPoint(26.5, 63.0),
-    chestAltPrimary: pctPoint(35.0, 54.7),
-    chestAltSecondary: pctPoint(21.25, 65.0),
-    chestCollectTap: pctPoint(50.0, 56.8),
-
-    seedNextArrow: pctPoint(42.2, 85.2),
-    seedPrevArrow: pctPoint(16.5, 84.3),
-    defaultBasketFallback: pctPoint(32.3, 80.5),
-
-    makeSlotList: [
-        pctPoint(45.6, 60.3),
-        pctPoint(52.1, 60.3),
-        pctPoint(58.6, 60.3),
-        pctPoint(52.1, 66.8),
-        pctPoint(58.6, 66.8),
-    ],
-    defaultProductDrop: pctPoint(40.5, 72.5),
-    makeNextArrow: pctPoint(64.1, 63.3),
-    makeRepairConfirmButton: pctPoint(73.5, 60.0),
-
-    warehouseTab1: pctPoint(44.8, 37.3),
-    warehouseTab2: pctPoint(44.8, 44.3),
-
-    sellOptions: [
-        pctPoint(45.2, 37.6),
-        pctPoint(45.2, 44.3),
-        pctPoint(45.2, 52.0),
-        pctPoint(45.2, 60.0),
-        pctPoint(45.2, 66.3),
-    ],
-    sellSlotList: [
-        pctPoint(30.0, 43.5),
-        pctPoint(41.25, 43.5),
-        pctPoint(57.5, 43.5),
-        pctPoint(69.5, 43.5),
-        pctPoint(30.0, 62.0),
-        pctPoint(41.25, 62.0),
-        pctPoint(57.5, 62.0),
-        pctPoint(69.5, 62.0),
-    ],
-    sellQuantityMinusButton: pctPoint(70.63, 47.11),
-    sellQuantityPlusButton: pctPoint(85.0, 47.6),
-    sellPricePlusButton: pctPoint(85.0, 54.1),
-    sellAdsCheckbox: pctPoint(78.1, 63.7),
-    sellConfirmButton: pctPoint(78.0, 69.2),
-    sellOtherConfirmButton: pctPoint(49.7, 60.4),
-    sellAdsBoostConfirmButton: pctPoint(50.0, 70.1),
-    sellAdsBoostCloseButton: pctPoint(60.5, 30.3),
-    sellEventAdsBoostConfirmButton: pctPoint(50.0, 73.4),
-    sellEventAdsBoostCloseButton: pctPoint(62.5, 27.0),
-    sellShelfSwipeRightStart: pctPoint(23.8, 54.9),
-    sellShelfSwipeRightEnd: pctPoint(74.4, 54.9),
-    sellShelfSwipeLeftStart: pctPoint(74.4, 54.9),
-    sellShelfSwipeLeftEnd: pctPoint(23.8, 54.9),
-    sellEventShelfSwipeLeftStart: pctPoint(80.0, 58.1),
-    sellEventShelfSwipeLeftEnd: pctPoint(14.75, 58.1),
-
-    friendHouseList: [
-        pctPoint(14.5, 81.3),
-        pctPoint(27.5, 81.3),
-        pctPoint(40.5, 81.3),
-        pctPoint(53.5, 81.3),
-        pctPoint(66.5, 81.3),
-    ],
-
-    makeEventsBottomTap: pctPoint(41.0, 94.8),
-    makeEventsSwipeStart: pctPoint(14.75, 54.9),
-    makeEventsSwipeEnd: pctPoint(78.75, 54.9),
-    makeEventsItemTap: pctPoint(31.0, 60.8),
-    makeEventsDragStart: pctPoint(42.0, 38.7),
-    makeEventsDragEnd: pctPoint(23.1, 55.8),
-
-    loginAccountTap: pctPoint(85.9, 91.9),
-    loginSkipTap: pctPoint(97.1, 97.1),
-}
-
-function getRoiAnchor(findPosition, geometry = null) {
+function getRoiAnchor(findPosition) {
     if (!findPosition) return null
     if (typeof findPosition === 'object' && findPosition.mode) {
         return findPosition
     }
-    const key = String(findPosition)
-    if (geometry && geometry.isSquare1to1 && LEGACY_1000_ROI_ANCHORS[key]) {
-        return LEGACY_1000_ROI_ANCHORS[key]
-    }
-    return ROI_ANCHORS[key] || null
+    return ROI_ANCHORS[String(findPosition)] || null
 }
 
-function getUiAnchors(geometry = null) {
-    if (geometry && geometry.isSquare1to1) {
-        return LEGACY_1000_UI_ANCHORS
-    }
+function getUiAnchors() {
     return UI_ANCHORS
 }
 
 function getTruckSlotSpecs(geometry) {
     const specs = []
-    if (geometry && geometry.isSquare1to1) {
-        const s = geometry.squareScale
-        const cols = [153, 266, 380]
-        const rows = [314, 449]
-        for (let r = 0; r < rows.length; r++) {
-            for (let c = 0; c < cols.length; c++) {
-                const ix = Math.round(cols[c] * s)
-                const iy = Math.round(rows[r] * s)
-                specs.push({
-                    index: r * 3 + c,
-                    tap: { x: Math.round((cols[c] + 46) * s), y: Math.round((rows[r] + 72) * s) },
-                    iconRect: { x: ix, y: iy, w: Math.round(46 * s), h: Math.round(42 * s) },
-                    qtyRect: { x: Math.round((cols[c] + 44) * s), y: Math.round((rows[r] + 11) * s), w: Math.round(54 * s), h: Math.round(24 * s) },
-                    scales: [0.35, 0.40, 0.45, 0.50, 0.55].map((v) => Number((v * s).toFixed(3))),
-                })
-            }
-        }
-        return specs
-    }
-
     // Gate 0 FIXED_CENTER (exact 1.28x from 1000x1000 modal coordinates)
     const rs = geometry ? geometry.renderScale : 1
     const colDx = [-444, -299.5, -153.6]
@@ -399,26 +230,6 @@ function getTruckSlotSpecs(geometry) {
 
 function getAirshipSlotSpecs(geometry) {
     const specs = []
-    if (geometry && geometry.isSquare1to1) {
-        const s = geometry.squareScale
-        const cols = [198, 337, 476, 615]
-        const rows = [386, 529]
-        for (let r = 0; r < rows.length; r++) {
-            for (let c = 0; c < cols.length; c++) {
-                const ix = Math.round(cols[c] * s)
-                const iy = Math.round(rows[r] * s)
-                specs.push({
-                    index: r * 4 + c,
-                    tap: { x: Math.round((cols[c] + 34) * s), y: Math.round((rows[r] + 35) * s) },
-                    iconRect: { x: ix, y: iy, w: Math.round(68 * s), h: Math.round(56 * s) },
-                    qtyRect: { x: Math.round((cols[c] + 4) * s), y: Math.round((rows[r] + 52) * s), w: Math.round(60 * s), h: Math.round(24 * s) },
-                    scales: [0.50, 0.56, 0.62, 0.68, 0.74].map((v) => Number((v * s).toFixed(3))),
-                })
-            }
-        }
-        return specs
-    }
-
     const rs = geometry ? geometry.renderScale : 1
     const colDx = [-386.6, -208.6, -30.7, 147.2]
     const rowDy = [-145.9, 37.1]
@@ -472,8 +283,6 @@ function getAirshipShelfRect(geometry) {
 module.exports = {
     ROI_ANCHORS,
     UI_ANCHORS,
-    LEGACY_1000_ROI_ANCHORS,
-    LEGACY_1000_UI_ANCHORS,
     getRoiAnchor,
     getUiAnchors,
     getTruckSlotSpecs,

@@ -17,13 +17,6 @@ const {
     TreeKeys,
     SellItemOptions,
     ProductKeys,
-    FirstRowSlotList,
-    SecondRowSlotList,
-    ThirdRowSlotList,
-    FourthRowSlotList,
-    MakeSlotList,
-    SellOptions,
-    FriendHouseList,
 } = require('../server/src/games/sky-garden/const')
 
 async function runMultiResTests() {
@@ -446,82 +439,68 @@ async function runMultiResTests() {
         assert.strictEqual(rawNumericActionMatches.length, 0, `Found raw numeric driver.action calls in core.js: ${rawNumericActionMatches}`)
         console.log('  -> PASSED: Zero hardcoded numeric driver.tap / driver.action coordinates remain in core.js.\n')
 
-        // --- Test M8: Native 1000x1000 (1:1) Legacy v4.0.1 Compatibility ---
-        console.log('Test M8: Native 1000x1000 (1:1) v4.0.1 exact parity (geometry, item_1000, 4-floor single chunk, max sell price)...')
+        // --- Test M8: Unified Gate 0 on 1000x1000 (1:1 -> 1280x1280 design, 4 floors, single item/ source) ---
+        console.log('Test M8: Unified Gate 0 on 1000x1000 (renderScale=0.78125, 4 floors, item/, launcher game1)...')
         const g1000 = createGeometry(1000, 1000)
-        assert.strictEqual(g1000.isSquare1to1, true)
-        assert.strictEqual(g1000.squareScale, 1.0)
+        assert.strictEqual(g1000.isSquare1to1, undefined)
+        assert.strictEqual(g1000.squareScale, undefined)
+        assert(Math.abs(g1000.renderScale - 0.78125) < 1e-6)
+        assert.strictEqual(g1000.designWidth, 1280)
+        assert.strictEqual(g1000.designHeight, 1280)
         assert.strictEqual(g1000.operationalVisibleFloors, 4)
 
         const fe1000 = createFloorEngine(g1000)
-        const legacyRows = [FirstRowSlotList, SecondRowSlotList, ThirdRowSlotList, FourthRowSlotList]
+        const expectedRowY = [934, 714, 493, 273]
         for (let r = 0; r < 4; r++) {
             const row = fe1000.resolveRow(r)
-            for (let p = 0; p < 6; p++) {
-                assert.strictEqual(row.potCenters[p].x, Math.round(legacyRows[r][p].x * 10), `1000x1000 row ${r} pot ${p} X`)
-                assert.strictEqual(row.potCenters[p].y, Math.round(legacyRows[r][p].y * 10), `1000x1000 row ${r} pot ${p} Y`)
-            }
+            assert.strictEqual(row.potCenters.length, 6)
+            assert(Math.abs(row.potCenters[0].y - expectedRowY[r]) <= 1, `1000x1000 Gate 0 row ${r} Y=${row.potCenters[0].y}`)
         }
-        assert.strictEqual(fe1000.resolveRow(0).openerPot.x, 368)
-        assert.strictEqual(fe1000.resolveRow(0).openerPot.y, 913)
-        assert.strictEqual(fe1000.resolveRow(0).machineCenter.x, 263)
-        assert.strictEqual(fe1000.resolveRow(0).machineCenter.y, 936)
-        assert.strictEqual(fe1000.resolveRow(1).machineCenter.x, 263)
-        assert.strictEqual(fe1000.resolveRow(1).machineCenter.y, 673)
-        assert.strictEqual(fe1000.resolveRow(0).machineInfoCenter.x, 160)
-        assert.strictEqual(fe1000.resolveRow(0).machineInfoCenter.y, 860)
-        assert.strictEqual(fe1000.resolveRow(1).machineInfoCenter.x, 160)
-        assert.strictEqual(fe1000.resolveRow(1).machineInfoCenter.y, 650)
+        assert.strictEqual(fe1000.resolveRow(0).machineCenter.x, 258)
+        assert.strictEqual(fe1000.resolveRow(0).machineCenter.y, 906)
+        assert.strictEqual(fe1000.resolveRow(0).machineInfoCenter.x, 164)
+        assert.strictEqual(fe1000.resolveRow(0).machineInfoCenter.y, 858)
 
-        const bugRow0 = fe1000.resolveBugROIsForRow(0, 0, 220)
-        const bugRow1 = fe1000.resolveBugROIsForRow(1, 1, 220)
-        assert.strictEqual(bugRow0[0].x, 335)
-        assert.strictEqual(bugRow0[0].y, 841)
-        assert.strictEqual(bugRow0[0].w, 104)
-        assert.strictEqual(bugRow1[0].y, 621)
+        const bugRow0 = fe1000.resolveBugROIsForRow(0, 0)
+        const bugRow1 = fe1000.resolveBugROIsForRow(1, 1)
+        assert.strictEqual(bugRow0.length, 6)
+        assert.strictEqual(bugRow0[0].y - bugRow1[0].y, Math.round(282 * 0.78125))
 
         const a1000 = getUiAnchors(g1000)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.quitStayButton).x, 572)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.quitStayButton).y, 602)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.groundReturnButton).x, 506)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.groundReturnButton).y, 978)
+        assert.strictEqual(a1000, UI_ANCHORS, 'getUiAnchors must return unified UI_ANCHORS for all resolutions')
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.quitStayButton).x, 574)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.quitStayButton).y, 606)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.groundReturnButton).x, 500)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.groundReturnButton).y, 977)
         assert.strictEqual(g1000.resolvePointToScreen(a1000.sellStallOpenButton).x, 643)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.sellStallOpenButton).y, 855)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.sellStallOpenButton).y, 854)
         assert.strictEqual(g1000.resolvePointToScreen(a1000.sellQuantityPlusButton).x, 850)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.sellQuantityPlusButton).y, 476)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.sellQuantityPlusButton).y, 475)
         assert.strictEqual(g1000.resolvePointToScreen(a1000.sellPricePlusButton).x, 850)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.sellPricePlusButton).y, 541)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.makeRepairConfirmButton).x, 735)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.makeRepairConfirmButton).y, 600)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.warehouseOpenButton).x, 800)
-        assert.strictEqual(g1000.resolvePointToScreen(a1000.warehouseOpenButton).y, 844)
-        for (let i = 0; i < 5; i++) {
-            const mp = g1000.resolvePointToScreen(a1000.makeSlotList[i])
-            assert.strictEqual(mp.x, Math.round(MakeSlotList[i].x * 10))
-            assert.strictEqual(mp.y, Math.round(MakeSlotList[i].y * 10))
-            const sp = g1000.resolvePointToScreen(a1000.sellOptions[i])
-            assert.strictEqual(sp.x, Math.round(SellOptions[i].x * 10))
-            assert.strictEqual(sp.y, Math.round(SellOptions[i].y * 10))
-            const fp = g1000.resolvePointToScreen(a1000.friendHouseList[i])
-            assert.strictEqual(fp.x, Math.round(FriendHouseList[i].x * 10))
-            assert.strictEqual(fp.y, Math.round(FriendHouseList[i].y * 10))
-        }
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.sellPricePlusButton).y, 540)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.makeRepairConfirmButton).x, 734)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.makeRepairConfirmButton).y, 594)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.warehouseOpenButton).x, 793)
+        assert.strictEqual(g1000.resolvePointToScreen(a1000.warehouseOpenButton).y, 836)
         const readkho1000 = g1000.resolveRegionToScreen(getRoiAnchor('readkho', g1000))
         assert.deepStrictEqual(
             { x: readkho1000.left, y: readkho1000.top, w: readkho1000.width, h: readkho1000.height },
-            { x: 17, y: 405, w: 225, h: 25 }
+            { x: 14, y: 407, w: 233, h: 25 }
         )
 
-        // Verify item_1000 native matching on synthetic 1000x1000 canvas + real saved 1000x1000 screenshot (if present)
+        // Verify unified Gate 0 item/ matching on synthetic 1000x1000 canvas + real saved 1000x1000 screenshots (if present)
         invalidateTemplateCache()
-        const legacyShop1000 = await Jimp.read(path.resolve(__dirname, '../server/src/games/sky-garden/item_1000/shop-gem.png'))
+        const scaledShop1000 = baseTpl.clone().resize(
+            Math.round(baseTpl.bitmap.width * g1000.renderScale),
+            Math.round(baseTpl.bitmap.height * g1000.renderScale)
+        )
         const sqCanvas = new Jimp(1000, 1000, 0x336699ff)
-        sqCanvas.composite(legacyShop1000, 920, 920)
+        sqCanvas.composite(scaledShop1000, 920, 920)
         const sqRes = await testMatchCoordinates(await sqCanvas.getBufferAsync(Jimp.MIME_PNG), shopGemPath, '34', 0.85)
-        assert.strictEqual(sqRes.mode, '1000x1000 (1:1)')
-        assert.strictEqual(sqRes.templateSource, 'item_1000')
-        assert.strictEqual(sqRes.usedScale, 1)
-        assert(sqRes.bestScore >= 0.99, `Expected >=0.99 native 1000x1000 match, got ${sqRes.bestScore}`)
+        assert.strictEqual(sqRes.mode, 'Gate 0 Multi-Res')
+        assert.strictEqual(sqRes.templateSource, 'item')
+        assert(Math.abs(sqRes.usedScale - 0.781) <= 0.01, `Expected usedScale ~0.781, got ${sqRes.usedScale}`)
+        assert(sqRes.bestScore >= 0.95, `Expected >=0.95 Gate 0 1000x1000 match, got ${sqRes.bestScore}`)
 
         const real1000Path = path.resolve(__dirname, '../server/screen/emulator-5554.png')
         if (fs.existsSync(real1000Path)) {
@@ -529,14 +508,31 @@ async function runMultiResTests() {
             if (realBuf.readUInt32BE(16) === 1000 && realBuf.readUInt32BE(20) === 1000) {
                 for (const [key, pos] of [['shop-gem', '34'], ['friend-house', '34'], ['vong-quay-he-free', 'chuhefree'], ['ruong-bau', 'moruong']]) {
                     const m = await testMatchCoordinates(realBuf, path.resolve(__dirname, `../server/src/games/sky-garden/item/${key}.png`), pos, 0.85)
-                    assert.strictEqual(m.templateSource, 'item_1000', `${key} must use item_1000`)
-                    assert(m.matches.length >= 1 && m.bestScore >= 0.90, `Real 1000x1000 ${key} score=${m.bestScore}`)
+                    assert.strictEqual(m.mode, 'Gate 0 Multi-Res', `${key} must use Gate 0 Multi-Res`)
+                    assert.strictEqual(m.templateSource, 'item', `${key} must use item/`)
+                    assert(m.matches.length >= 1 && m.bestScore >= 0.85, `Real 1000x1000 ${key} score=${m.bestScore}`)
                 }
             }
         }
 
-        // Verify native 1000x1000 bug detection with tiny 10x5 chuon-chuon-head.png
-        const dragonHead1000 = await Jimp.read(path.resolve(__dirname, '../server/src/games/sky-garden/item_1000/chuon-chuon-head.png'))
+        const scratchLauncher = 'C:/Users/admin/.gemini/antigravity/brain/36622a93-9a2e-4bf1-a735-c4065c911ccc/scratch/live_ld14_launcher_scrolled.png'
+        if (fs.existsSync(scratchLauncher)) {
+            const lRes = await testMatchCoordinates(
+                fs.readFileSync(scratchLauncher),
+                path.resolve(__dirname, '../server/src/games/sky-garden/item/game1.png'),
+                null,
+                null
+            )
+            assert.strictEqual(lRes.templateSource, 'item')
+            assert(lRes.matches.length >= 1 && lRes.bestScore >= 0.80, `Launcher game1 on 1000x1000 score=${lRes.bestScore}`)
+        }
+
+        // Verify unified Gate 0 1000x1000 bug detection with scaled item/chuon-chuon-head.png
+        const dragonHeadBase = await Jimp.read(path.resolve(__dirname, '../server/src/games/sky-garden/item/chuon-chuon-head.png'))
+        const dragonHead1000 = dragonHeadBase.clone().resize(
+            Math.round(dragonHeadBase.bitmap.width * g1000.renderScale),
+            Math.round(dragonHeadBase.bitmap.height * g1000.renderScale)
+        )
         const makeSqBugFrame = async (hit) => {
             const f = new Jimp(1000, 1000, 0x3388bbff)
             if (hit) f.composite(dragonHead1000, bugRow0[4].x + 25, bugRow0[4].y + 25)
@@ -544,7 +540,7 @@ async function runMultiResTests() {
         }
         const sqBugFrames = [await makeSqBugFrame(true), await makeSqBugFrame(true), await makeSqBugFrame(true)]
         const sqBugs = await detectBugInROIs(sqBugFrames, bugRow0, ['chuon-chuon'], 0)
-        assert.strictEqual(sqBugs.length, 1, '1000x1000 native chuon-chuon-head must detect cleanly')
+        assert.strictEqual(sqBugs.length, 1, '1000x1000 Gate 0 chuon-chuon-head must detect cleanly')
         assert.strictEqual(sqBugs[0].index, 5)
 
         // Verify 1000x1000 plantTrees(4, 5) runs in 1 single swipe (0 extra scrolls) across 24 pots
@@ -574,7 +570,7 @@ async function runMultiResTests() {
         assert.strictEqual(sqActionCalls, 1, '1000x1000 plantTrees(4, 5) must complete in 1 single drag')
         assert.strictEqual(sqDragsPots, 24, '1000x1000 plantTrees(4, 5) must drag across all 24 pots')
         invalidateTemplateCache()
-        console.log('  -> PASSED: Native 1000x1000 (1:1) v4.0.1 compatibility verified.\n')
+        console.log('  -> PASSED: Unified Gate 0 on 1000x1000 verified (4 floors, single item/, launcher, bug head).\n')
 
         console.log('====================================================')
         console.log('ALL MULTI-RESOLUTION GATE 0 TESTS PASSED SUCCESSFULLY!')

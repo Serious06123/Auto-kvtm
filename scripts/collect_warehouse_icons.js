@@ -20,32 +20,10 @@ const { matchSlotIcon, sampleCornerBgRgb, UNKNOWN_DIR } = require('../server/src
  */
 function getWarehouseGridCells(geometry) {
     const cells = []
-    if (geometry.isSquare1to1) {
-        const s = geometry.squareScale
-        const colCenters = [114, 208, 300, 392]
-        const rowCenters = [485, 578, 670]
-        const size = Math.round(68 * s)
-        for (let r = 0; r < rowCenters.length; r++) {
-            for (let c = 0; c < colCenters.length; c++) {
-                const cx = Math.round(colCenters[c] * s)
-                const cy = Math.round(rowCenters[r] * s)
-                cells.push({
-                    row: r,
-                    col: c,
-                    x: Math.max(0, cx - Math.round(size / 2)),
-                    y: Math.max(0, cy - Math.round(size / 2)),
-                    w: size,
-                    h: size,
-                })
-            }
-        }
-        return cells
-    }
-
-    // Gate 0 FIXED_CENTER approximation mirroring `bando` left panel
-    const colOffsets = [-555, -435, -315, -195]
-    const rowOffsets = [-55, 65, 185]
-    const size = Math.max(24, Math.round(82 * geometry.renderScale))
+    // Gate 0 FIXED_CENTER measured from live_ld14_wh_open.png (1.28x from 1000x1000)
+    const colOffsets = [-494, -374, -256, -138]
+    const rowOffsets = [-19, 100, 218]
+    const size = Math.max(24, Math.round(87 * geometry.renderScale))
     for (let r = 0; r < rowOffsets.length; r++) {
         for (let c = 0; c < colOffsets.length; c++) {
             const pt = geometry.resolvePointToScreen({
@@ -148,9 +126,9 @@ async function collectWarehouseFromDevice(deviceId, options = {}) {
                 summary.matchedCount += scan.matched.length
                 summary.unknownCount += scan.unknown.length
                 if (p < pages - 1) {
-                    const cx = g.isSquare1to1 ? Math.round(250 * g.squareScale) : Math.round(g.rawWidth * 0.25)
-                    const sy = g.isSquare1to1 ? Math.round(670 * g.squareScale) : Math.round(g.rawHeight * 0.72)
-                    const ey = g.isSquare1to1 ? Math.round(455 * g.squareScale) : Math.round(g.rawHeight * 0.35)
+                    const cx = Math.round(g.rawWidth * 0.25)
+                    const sy = Math.round(g.rawHeight * 0.67)
+                    const ey = Math.round(g.rawHeight * 0.455)
                     await ADBHelper.swipe(deviceId, cx, sy, cx, ey, 450)
                     await sleep(600)
                 }
