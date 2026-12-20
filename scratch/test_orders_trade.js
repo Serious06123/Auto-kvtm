@@ -221,21 +221,25 @@ async function runTests() {
         // Supplier call: targetQty=4, isAds=false, explicitMaxPrice=true, maxPrice=false
         const d1 = makeMockDriver()
         await core._sell(d1, false, { targetQty: 4, maxPrice: false, explicitMaxPrice: true })
+        const minusTaps1 = d1.events.filter((e) => e[0] === 'tap' && e[1] === anchors.sellQuantityMinusButton).length
         const qtyTaps1 = d1.events.filter((e) => e[0] === 'tap' && e[1] === anchors.sellQuantityPlusButton).length
         const adsTaps1 = d1.events.filter((e) => e[0] === 'tap' && e[1] === anchors.sellAdsCheckbox).length
         const confirmTaps1 = d1.events.filter((e) => e[0] === 'tap' && e[1] === anchors.sellConfirmButton).length
         const longPress1 = d1.events.filter((e) => e[0] === 'longPress').length
+        assert.strictEqual(minusTaps1, 10, `Expected 10 '-' reset taps when targetQty < 10, got ${minusTaps1}`)
         assert.strictEqual(qtyTaps1, 3, `Expected 3 '+' taps for qty 4 (1->4), got ${qtyTaps1}`)
         assert.strictEqual(adsTaps1, 1, 'Expected ads checkbox toggle when isAds=false')
         assert.strictEqual(confirmTaps1, 1, 'Expected confirm tap')
         assert.strictEqual(longPress1, 0, 'Supplier MUST NOT long-press price + when explicitMaxPrice=true, maxPrice=false')
 
-        // Legacy call: boolean false still inherits driver.maxSellPrice=true and taps 10 times
+        // Legacy call: boolean false still inherits driver.maxSellPrice=true and taps 10 times (0 minus taps)
         const d2 = makeMockDriver()
         await core._sell(d2, true, false)
+        const minusTaps2 = d2.events.filter((e) => e[0] === 'tap' && e[1] === anchors.sellQuantityMinusButton).length
         const qtyTaps2 = d2.events.filter((e) => e[0] === 'tap' && e[1] === anchors.sellQuantityPlusButton).length
         const adsTaps2 = d2.events.filter((e) => e[0] === 'tap' && e[1] === anchors.sellAdsCheckbox).length
         const longPress2 = d2.events.filter((e) => e[0] === 'longPress').length
+        assert.strictEqual(minusTaps2, 0, `Legacy expected 0 '-' taps, got ${minusTaps2}`)
         assert.strictEqual(qtyTaps2, 10, `Legacy expected 10 '+' taps, got ${qtyTaps2}`)
         assert.strictEqual(adsTaps2, 0, 'Legacy isAds=true should not tap ads checkbox')
         assert.strictEqual(longPress2, 1, 'Legacy should still respect driver.maxSellPrice=true')

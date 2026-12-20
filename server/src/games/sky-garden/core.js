@@ -2558,6 +2558,14 @@ const _sell = async (driver, isAds = true, maxPriceOrOpts = false) => {
     const qtyTaps = targetQty === 10 ? 10 : Math.max(0, targetQty - 1)
 
     await driver.sleep(0.2, { compensate: false })
+    if (targetQty < 10) {
+        // KVTM defaults stall qty to min(10, stock/half-stack), NOT 1 -> reset down to 1 first, then increment to targetQty
+        for (let i = 0; i < 10; i++) {
+            await _tapAnchor(driver, anchors.sellQuantityMinusButton)
+            await driver.sleep(DelayTime, { compensate: false })
+        }
+        await driver.sleep(0.1, { compensate: false })
+    }
     for (let i = 0; i < qtyTaps; i++) {
         await _tapAnchor(driver, anchors.sellQuantityPlusButton)
         await driver.sleep(DelayTime, { compensate: false })

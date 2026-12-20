@@ -138,7 +138,8 @@ const UI_ANCHORS = {
         { mode: AnchorMode.FIXED_CENTER, x: 50, y: 110, w: 64, h: 64 },
         { mode: AnchorMode.FIXED_CENTER, x: 210, y: 110, w: 64, h: 64 },
     ],
-    // Quantity '+' button (top row "Số lượng:", verified dx=+448, dy=-31)
+    // Quantity '-' & '+' buttons (top row "Số lượng:", verified live on 1280x720 check_ngoc_xb.png: minus 904,323 -> dx=+264, dy=-37; plus 1088,323 -> dx=+448, dy=-37)
+    sellQuantityMinusButton: { mode: AnchorMode.FIXED_CENTER, x: 244, y: -57, w: 40, h: 40 },
     sellQuantityPlusButton: { mode: AnchorMode.FIXED_CENTER, x: 428, y: -51, w: 40, h: 40 },
     // Price '+' button (bottom row "Giá bán:", verified 83 design px directly below Số lượng '+' -> dx=+448, dy=+52)
     sellPricePlusButton: { mode: AnchorMode.FIXED_CENTER, x: 428, y: 32, w: 40, h: 40 },
@@ -280,6 +281,7 @@ const LEGACY_1000_UI_ANCHORS = {
         pctPoint(57.5, 62.0),
         pctPoint(69.5, 62.0),
     ],
+    sellQuantityMinusButton: pctPoint(70.63, 47.11),
     sellQuantityPlusButton: pctPoint(85.0, 47.6),
     sellPricePlusButton: pctPoint(85.0, 54.1),
     sellAdsCheckbox: pctPoint(78.1, 63.7),
