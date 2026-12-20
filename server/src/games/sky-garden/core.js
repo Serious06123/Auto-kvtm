@@ -2270,6 +2270,8 @@ const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
             let stallFull = false
 
             await backToGame(driver)
+            await goDownLast(driver)
+            await driver.sleep(0.4, { compensate: false })
             await _tapAnchor(driver, anchors.sellStallOpenButton)
             await driver.sleep(P('sell.openShopDelay'), { compensate: false })
             await _scrollShopToStart(driver)
