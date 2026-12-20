@@ -28,6 +28,7 @@ const ROI_OPTIONS = [
 ]
 
 const { Option } = Select
+const ENABLE_ORDERS_BETA = false
 
 const UploadImage = () => {
     const [form] = Form.useForm()
@@ -92,12 +93,14 @@ const UploadImage = () => {
 
     useEffect(() => {
         fetchImages()
-        fetchUnknownIcons()
-        axios.get('/api/settings').then(({ data }) => {
-            const list = data?.listDevices || []
-            setDevicesList(list)
-            if (list.length > 0) setCollectDeviceId((prev) => prev || list[0].value)
-        }).catch(() => {})
+        if (ENABLE_ORDERS_BETA) {
+            fetchUnknownIcons()
+            axios.get('/api/settings').then(({ data }) => {
+                const list = data?.listDevices || []
+                setDevicesList(list)
+                if (list.length > 0) setCollectDeviceId((prev) => prev || list[0].value)
+            }).catch(() => {})
+        }
     }, [])
 
     const handleCollectWarehouse = async () => {
@@ -475,6 +478,7 @@ const UploadImage = () => {
                 bordered
             />
 
+            {ENABLE_ORDERS_BETA && (
             <Card
                 size="small"
                 style={{ marginTop: 20 }}
@@ -553,6 +557,7 @@ const UploadImage = () => {
                     />
                 )}
             </Card>
+            )}
 
             {/* Add Image Modal */}
             <Modal

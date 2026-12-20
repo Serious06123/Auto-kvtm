@@ -6,6 +6,8 @@ import CreateAutoModal from './CreateAutoModal'
 import { PlayCircleOutlined, EditOutlined, PlusOutlined, SyncOutlined, SaveOutlined, DeleteOutlined, RocketOutlined } from '@ant-design/icons'
 
 const STORAGE_KEY = 'auto_kvtm_skygarden_last'
+// Khóa tạm các tính năng đơn hàng & phối hợp 2 máy đang phát triển; đổi thành true khi mở lại
+const ENABLE_ORDERS_BETA = false
 
 // const CATS is no longer static. We determine categories dynamically from the auto options.
 
@@ -126,8 +128,13 @@ const SkyGarden = (props) => {
     if (opts.giaoHangCuRegular !== undefined) setGiaoHangCuRegular(Boolean(opts.giaoHangCuRegular))
     if (opts.giaoHangCuDeleteInvalid !== undefined) setGiaoHangCuDeleteInvalid(Boolean(opts.giaoHangCuDeleteInvalid))
     if (opts.giaoHangCuReactivateGem !== undefined) setGiaoHangCuReactivateGem(Boolean(opts.giaoHangCuReactivateGem))
-    if (opts.giaoHangCuUseSupplier !== undefined) setGiaoHangCuUseSupplier(Boolean(opts.giaoHangCuUseSupplier))
-    if (opts.deviceRole !== undefined) setDeviceRole(opts.deviceRole || 'normal')
+    if (ENABLE_ORDERS_BETA) {
+      if (opts.giaoHangCuUseSupplier !== undefined) setGiaoHangCuUseSupplier(Boolean(opts.giaoHangCuUseSupplier))
+      if (opts.deviceRole !== undefined) setDeviceRole(opts.deviceRole || 'normal')
+    } else {
+      setGiaoHangCuUseSupplier(false)
+      setDeviceRole('normal')
+    }
     if (opts.xeBoFrequency !== undefined) setXeBoFrequency(opts.xeBoFrequency || 1)
     if (opts.xeBoOnMissing !== undefined) setXeBoOnMissing(opts.xeBoOnMissing || 'hybrid')
     if (opts.khinhKhiCauFrequency !== undefined) setKhinhKhiCauFrequency(opts.khinhKhiCauFrequency || 1)
@@ -135,7 +142,7 @@ const SkyGarden = (props) => {
     if (opts.supplierDeviceId !== undefined) setSupplierDeviceId(opts.supplierDeviceId || '')
     if (opts.friendTab !== undefined) setFriendTab(opts.friendTab || 'friends')
     if (opts.friendSlot !== undefined) setFriendSlot(Number(opts.friendSlot) || 1)
-    if (opts.useGemSkipCooldown !== undefined) setUseGemSkipCooldown(Boolean(opts.useGemSkipCooldown))
+    if (ENABLE_ORDERS_BETA && opts.useGemSkipCooldown !== undefined) setUseGemSkipCooldown(Boolean(opts.useGemSkipCooldown))
     setMaxSellPrice(Boolean(opts.maxSellPrice))
 
     const boolKeys = [
@@ -148,8 +155,7 @@ const SkyGarden = (props) => {
       'kho2',
       'sellOtherKho',
       'giaoHangCu',
-      'xeBo',
-      'khinhKhiCau',
+      ...(ENABLE_ORDERS_BETA ? ['xeBo', 'khinhKhiCau'] : []),
     ]
     if (boolKeys.some((k) => k in opts)) {
       setGameOption(boolKeys.filter((k) => Boolean(opts[k])))
@@ -298,19 +304,19 @@ const SkyGarden = (props) => {
       giaoHangCuRegular: giaoHangCuRegular,
       giaoHangCuDeleteInvalid: giaoHangCuDeleteInvalid,
       giaoHangCuReactivateGem: giaoHangCuReactivateGem,
-      giaoHangCuUseSupplier: Boolean(giaoHangCuUseSupplier),
-      deviceRole: deviceRole || 'normal',
-      tradeEnabled: deviceRole === 'main' || Boolean(giaoHangCuUseSupplier),
-      xeBo: gameOption.includes('xeBo'),
+      giaoHangCuUseSupplier: ENABLE_ORDERS_BETA ? Boolean(giaoHangCuUseSupplier) : false,
+      deviceRole: ENABLE_ORDERS_BETA ? (deviceRole || 'normal') : 'normal',
+      tradeEnabled: ENABLE_ORDERS_BETA ? (deviceRole === 'main' || Boolean(giaoHangCuUseSupplier)) : false,
+      xeBo: ENABLE_ORDERS_BETA ? gameOption.includes('xeBo') : false,
       xeBoFrequency: xeBoFrequency || 1,
       xeBoOnMissing: xeBoOnMissing || 'hybrid',
-      khinhKhiCau: gameOption.includes('khinhKhiCau'),
+      khinhKhiCau: ENABLE_ORDERS_BETA ? gameOption.includes('khinhKhiCau') : false,
       khinhKhiCauFrequency: khinhKhiCauFrequency || 1,
       khinhKhiCauOnMissing: khinhKhiCauOnMissing || 'hybrid',
       supplierDeviceId: supplierDeviceId || '',
       friendTab: friendTab || 'friends',
       friendSlot: friendSlot || 1,
-      useGemSkipCooldown: Boolean(useGemSkipCooldown),
+      useGemSkipCooldown: ENABLE_ORDERS_BETA ? Boolean(useGemSkipCooldown) : false,
       frequency: frequency || 1,
       quantity: quantity || 1,
       khoFrequency: khoFrequency || 1, // Kẹp tần suất kho gửi xuống backend
@@ -546,18 +552,27 @@ const SkyGarden = (props) => {
               <Col span={12}><Checkbox value="removeItems">Remove Items</Checkbox></Col>
               <Col span={12}><Checkbox value="giaoHangCu">Giao Hàng Cú</Checkbox></Col>
               <Col span={12}><Checkbox value="vongQuayHeFree">Vòng Quay Chú Hề FREE</Checkbox></Col>
-              <Col span={12}><Checkbox value="xeBo">Xe bò (Truck)</Checkbox></Col>
-              <Col span={12}><Checkbox value="khinhKhiCau">Khinh khí cầu (Airship)</Checkbox></Col>
+              <Col span={12}>
+                <Checkbox value="xeBo" disabled={!ENABLE_ORDERS_BETA}>
+                  Xe bò (Đang phát triển)
+                </Checkbox>
+              </Col>
+              <Col span={12}>
+                <Checkbox value="khinhKhiCau" disabled={!ENABLE_ORDERS_BETA}>
+                  Khinh khí cầu (Đang phát triển)
+                </Checkbox>
+              </Col>
               <Col span={24}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, opacity: ENABLE_ORDERS_BETA ? 1 : 0.6 }}>
                   <span style={{ fontSize: 13 }}>Vai trò máy:</span>
                   <Select
                     style={{ flex: 1 }}
                     size="small"
-                    value={deviceRole}
+                    disabled={!ENABLE_ORDERS_BETA}
+                    value={ENABLE_ORDERS_BETA ? deviceRole : 'normal'}
                     onChange={setDeviceRole}
                     options={[
-                      { value: 'normal', label: 'Bình thường' },
+                      { value: 'normal', label: ENABLE_ORDERS_BETA ? 'Bình thường' : 'Bình thường (Đang phát triển)' },
                       { value: 'main', label: 'Acc chạy (nhờ cấp đồ)' },
                       { value: 'supplier', label: 'Acc cung cấp vật phẩm' },
                     ]}
@@ -679,14 +694,18 @@ const SkyGarden = (props) => {
                 </Checkbox>
               </Col>
               <Col span={24}>
-                <Checkbox checked={giaoHangCuUseSupplier} onChange={e => setGiaoHangCuUseSupplier(e.target.checked)}>
-                  Nhờ Acc cung cấp vật phẩm khi đơn thường thiếu
+                <Checkbox
+                  checked={ENABLE_ORDERS_BETA ? giaoHangCuUseSupplier : false}
+                  disabled={!ENABLE_ORDERS_BETA}
+                  onChange={e => setGiaoHangCuUseSupplier(e.target.checked)}
+                >
+                  Nhờ Acc cung cấp vật phẩm khi đơn thường thiếu{ENABLE_ORDERS_BETA ? '' : ' (Đang phát triển)'}
                 </Checkbox>
               </Col>
             </Row>
           )}
 
-          {(gameOption.includes('xeBo') || gameOption.includes('khinhKhiCau')) && (
+          {ENABLE_ORDERS_BETA && (gameOption.includes('xeBo') || gameOption.includes('khinhKhiCau')) && (
             <Row gutter={[8, 8]} style={{ marginTop: 12, paddingLeft: 12, borderLeft: '2px solid #52c41a' }}>
               {gameOption.includes('xeBo') && (
                 <>
@@ -738,7 +757,7 @@ const SkyGarden = (props) => {
             </Row>
           )}
 
-          {(deviceRole === 'main' || giaoHangCuUseSupplier) && (
+          {ENABLE_ORDERS_BETA && (deviceRole === 'main' || giaoHangCuUseSupplier) && (
             <Row gutter={[8, 8]} style={{ marginTop: 12, paddingLeft: 12, borderLeft: '2px solid #722ed1' }}>
               <Col span={24}>
                 <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 4 }}>Cấu hình Acc cung cấp vật phẩm</div>
@@ -770,8 +789,8 @@ const SkyGarden = (props) => {
           )}
 
           <div style={{ marginTop: 32 }}>
-            <Button type="primary" block size="large" icon={<PlayCircleOutlined />} onClick={runAuto} disabled={deviceRole !== 'supplier' && !selectedAuto} style={{ height: 48, fontSize: 16, marginBottom: 16 }}>
-              {deviceRole === 'supplier' ? 'CHẠY TRỰC CẤP ĐỒ (ACC CUNG CẤP)' : 'CHẠY AUTO'}
+            <Button type="primary" block size="large" icon={<PlayCircleOutlined />} onClick={runAuto} disabled={(!ENABLE_ORDERS_BETA || deviceRole !== 'supplier') && !selectedAuto} style={{ height: 48, fontSize: 16, marginBottom: 16 }}>
+              {ENABLE_ORDERS_BETA && deviceRole === 'supplier' ? 'CHẠY TRỰC CẤP ĐỒ (ACC CUNG CẤP)' : 'CHẠY AUTO'}
             </Button>
             <Flex gap="small">
               <Button block icon={<PlusOutlined />} onClick={() => { setEditingAuto(null); setCreateOpen(true); }}>
