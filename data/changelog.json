@@ -3,8 +3,9 @@
         "version": "4.2.0",
         "date": "2026-12-20",
         "changes": [
+            "Khuyến nghị dùng LDPlayer 14: vào game được độ phân giải 1000x1000 và hiển thị 4 tầng cùng lúc. Nếu bạn muốn hiện 4 tầng, hãy cập nhật/cài LDPlayer 14 vì 4 tầng trồng và thu hoạch cây nhanh hơn 2–3 tầng.",
             "Bổ sung chế độ tương thích ngược 1000x1000 (1:1) chuẩn v4.0.1: tự động nhận diện tỷ lệ 1:1, dùng bộ 143 ảnh gốc item_1000/, khôi phục thao tác kéo 4 tầng một lần, sửa tọa độ nút Ở lại (57.2%, 60.2%), cuộn Launcher mới tìm game1 và đồng bộ ngưỡng nhận diện Giao Hàng Cú.",
-            "Đang phát triển (mặc định tắt): Xe bò, Khinh khí cầu, nâng cấp Giao Hàng Cú, phối hợp 2 máy (Acc chạy ↔ Acc cung cấp vật phẩm) và bộ icon đơn hàng."
+            "Đang phát triển (đã khóa trên giao diện, mặc định tắt): Xe bò, Khinh khí cầu, nâng cấp Giao Hàng Cú, phối hợp 2 máy (Acc chạy ↔ Acc cung cấp vật phẩm) và bộ icon đơn hàng."
         ]
     },
     {
