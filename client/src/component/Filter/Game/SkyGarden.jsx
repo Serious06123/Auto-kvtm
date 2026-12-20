@@ -40,6 +40,16 @@ const SkyGarden = (props) => {
   const [giaoHangCuRegular, setGiaoHangCuRegular] = useState(true)
   const [giaoHangCuDeleteInvalid, setGiaoHangCuDeleteInvalid] = useState(false)
   const [giaoHangCuReactivateGem, setGiaoHangCuReactivateGem] = useState(false)
+  const [giaoHangCuUseSupplier, setGiaoHangCuUseSupplier] = useState(false)
+  const [deviceRole, setDeviceRole] = useState('normal')
+  const [xeBoFrequency, setXeBoFrequency] = useState(1)
+  const [xeBoOnMissing, setXeBoOnMissing] = useState('hybrid')
+  const [khinhKhiCauFrequency, setKhinhKhiCauFrequency] = useState(1)
+  const [khinhKhiCauOnMissing, setKhinhKhiCauOnMissing] = useState('hybrid')
+  const [supplierDeviceId, setSupplierDeviceId] = useState('')
+  const [friendTab, setFriendTab] = useState('friends')
+  const [friendSlot, setFriendSlot] = useState(1)
+  const [useGemSkipCooldown, setUseGemSkipCooldown] = useState(false)
   const [maxSellPrice, setMaxSellPrice] = useState(false)
   const [gameOption, setGameOption] = useState(['sellItems', 'openChests', 'openGame'])
   const [speedMultiplierOverride, setSpeedMultiplierOverride] = useState(null)
@@ -116,6 +126,16 @@ const SkyGarden = (props) => {
     if (opts.giaoHangCuRegular !== undefined) setGiaoHangCuRegular(Boolean(opts.giaoHangCuRegular))
     if (opts.giaoHangCuDeleteInvalid !== undefined) setGiaoHangCuDeleteInvalid(Boolean(opts.giaoHangCuDeleteInvalid))
     if (opts.giaoHangCuReactivateGem !== undefined) setGiaoHangCuReactivateGem(Boolean(opts.giaoHangCuReactivateGem))
+    if (opts.giaoHangCuUseSupplier !== undefined) setGiaoHangCuUseSupplier(Boolean(opts.giaoHangCuUseSupplier))
+    if (opts.deviceRole !== undefined) setDeviceRole(opts.deviceRole || 'normal')
+    if (opts.xeBoFrequency !== undefined) setXeBoFrequency(opts.xeBoFrequency || 1)
+    if (opts.xeBoOnMissing !== undefined) setXeBoOnMissing(opts.xeBoOnMissing || 'hybrid')
+    if (opts.khinhKhiCauFrequency !== undefined) setKhinhKhiCauFrequency(opts.khinhKhiCauFrequency || 1)
+    if (opts.khinhKhiCauOnMissing !== undefined) setKhinhKhiCauOnMissing(opts.khinhKhiCauOnMissing || 'hybrid')
+    if (opts.supplierDeviceId !== undefined) setSupplierDeviceId(opts.supplierDeviceId || '')
+    if (opts.friendTab !== undefined) setFriendTab(opts.friendTab || 'friends')
+    if (opts.friendSlot !== undefined) setFriendSlot(Number(opts.friendSlot) || 1)
+    if (opts.useGemSkipCooldown !== undefined) setUseGemSkipCooldown(Boolean(opts.useGemSkipCooldown))
     setMaxSellPrice(Boolean(opts.maxSellPrice))
 
     const boolKeys = [
@@ -128,6 +148,8 @@ const SkyGarden = (props) => {
       'kho2',
       'sellOtherKho',
       'giaoHangCu',
+      'xeBo',
+      'khinhKhiCau',
     ]
     if (boolKeys.some((k) => k in opts)) {
       setGameOption(boolKeys.filter((k) => Boolean(opts[k])))
@@ -276,6 +298,19 @@ const SkyGarden = (props) => {
       giaoHangCuRegular: giaoHangCuRegular,
       giaoHangCuDeleteInvalid: giaoHangCuDeleteInvalid,
       giaoHangCuReactivateGem: giaoHangCuReactivateGem,
+      giaoHangCuUseSupplier: Boolean(giaoHangCuUseSupplier),
+      deviceRole: deviceRole || 'normal',
+      tradeEnabled: deviceRole === 'main' || Boolean(giaoHangCuUseSupplier),
+      xeBo: gameOption.includes('xeBo'),
+      xeBoFrequency: xeBoFrequency || 1,
+      xeBoOnMissing: xeBoOnMissing || 'hybrid',
+      khinhKhiCau: gameOption.includes('khinhKhiCau'),
+      khinhKhiCauFrequency: khinhKhiCauFrequency || 1,
+      khinhKhiCauOnMissing: khinhKhiCauOnMissing || 'hybrid',
+      supplierDeviceId: supplierDeviceId || '',
+      friendTab: friendTab || 'friends',
+      friendSlot: friendSlot || 1,
+      useGemSkipCooldown: Boolean(useGemSkipCooldown),
       frequency: frequency || 1,
       quantity: quantity || 1,
       khoFrequency: khoFrequency || 1, // Kẹp tần suất kho gửi xuống backend
@@ -319,6 +354,16 @@ const SkyGarden = (props) => {
     giaoHangCuRegular,
     giaoHangCuDeleteInvalid,
     giaoHangCuReactivateGem,
+    giaoHangCuUseSupplier,
+    deviceRole,
+    xeBoFrequency,
+    xeBoOnMissing,
+    khinhKhiCauFrequency,
+    khinhKhiCauOnMissing,
+    supplierDeviceId,
+    friendTab,
+    friendSlot,
+    useGemSkipCooldown,
     maxSellPrice,
     speedMultiplierOverride,
   ])
@@ -501,6 +546,24 @@ const SkyGarden = (props) => {
               <Col span={12}><Checkbox value="removeItems">Remove Items</Checkbox></Col>
               <Col span={12}><Checkbox value="giaoHangCu">Giao Hàng Cú</Checkbox></Col>
               <Col span={12}><Checkbox value="vongQuayHeFree">Vòng Quay Chú Hề FREE</Checkbox></Col>
+              <Col span={12}><Checkbox value="xeBo">Xe bò (Truck)</Checkbox></Col>
+              <Col span={12}><Checkbox value="khinhKhiCau">Khinh khí cầu (Airship)</Checkbox></Col>
+              <Col span={24}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                  <span style={{ fontSize: 13 }}>Vai trò máy:</span>
+                  <Select
+                    style={{ flex: 1 }}
+                    size="small"
+                    value={deviceRole}
+                    onChange={setDeviceRole}
+                    options={[
+                      { value: 'normal', label: 'Bình thường' },
+                      { value: 'main', label: 'Acc chính (nhờ Acc phụ cấp đồ)' },
+                      { value: 'supplier', label: 'Acc phụ (chỉ trực tầng trệt cấp đồ)' },
+                    ]}
+                  />
+                </div>
+              </Col>
               <Col span={24}><Divider style={{ margin: '8px 0' }} /></Col>
               <Col span={24}><Checkbox value="kho1" disabled={!aiStatus.installed}>Auto nâng kho 1 (Beta)</Checkbox></Col>
               <Col span={24}><Checkbox value="kho2" disabled={!aiStatus.installed}>Auto nâng kho 2 (Beta)</Checkbox></Col>
@@ -615,12 +678,100 @@ const SkyGarden = (props) => {
                   Dùng kim cương kích hoạt lại đơn hàng thường đang chờ
                 </Checkbox>
               </Col>
+              <Col span={24}>
+                <Checkbox checked={giaoHangCuUseSupplier} onChange={e => setGiaoHangCuUseSupplier(e.target.checked)}>
+                  Nhờ Acc phụ cấp đồ khi đơn thường thiếu
+                </Checkbox>
+              </Col>
+            </Row>
+          )}
+
+          {(gameOption.includes('xeBo') || gameOption.includes('khinhKhiCau')) && (
+            <Row gutter={[8, 8]} style={{ marginTop: 12, paddingLeft: 12, borderLeft: '2px solid #52c41a' }}>
+              {gameOption.includes('xeBo') && (
+                <>
+                  <Col span={24}>
+                    <Space size="small" wrap>
+                      <span style={{ fontSize: 13 }}>Xe bò mỗi:</span>
+                      <InputNumber size="small" min={1} max={9999} value={xeBoFrequency} onChange={setXeBoFrequency} />
+                      <span style={{ fontSize: 13 }}>vòng · Thiếu đồ:</span>
+                      <Select
+                        size="small"
+                        style={{ width: 140 }}
+                        value={xeBoOnMissing}
+                        onChange={setXeBoOnMissing}
+                        options={[
+                          { value: 'hybrid', label: 'Hybrid (ưu tiên cấp → hủy)' },
+                          { value: 'cancel', label: 'Hủy chuyến ngay' },
+                          { value: 'skip', label: 'Bỏ qua chờ sau' },
+                        ]}
+                      />
+                    </Space>
+                  </Col>
+                </>
+              )}
+              {gameOption.includes('khinhKhiCau') && (
+                <Col span={24}>
+                  <Space size="small" wrap>
+                    <span style={{ fontSize: 13 }}>Khinh khí cầu mỗi:</span>
+                    <InputNumber size="small" min={1} max={9999} value={khinhKhiCauFrequency} onChange={setKhinhKhiCauFrequency} />
+                    <span style={{ fontSize: 13 }}>vòng · Thiếu đồ:</span>
+                    <Select
+                      size="small"
+                      style={{ width: 140 }}
+                      value={khinhKhiCauOnMissing}
+                      onChange={setKhinhKhiCauOnMissing}
+                      options={[
+                        { value: 'hybrid', label: 'Hybrid (ưu tiên cấp → hủy)' },
+                        { value: 'cancel', label: 'Hủy chuyến ngay' },
+                        { value: 'skip', label: 'Bỏ qua chờ sau' },
+                      ]}
+                    />
+                  </Space>
+                </Col>
+              )}
+              <Col span={24}>
+                <Checkbox checked={useGemSkipCooldown} onChange={e => setUseGemSkipCooldown(e.target.checked)}>
+                  Cho phép dùng KC xóa thời gian hồi chuyến (mặc định tắt)
+                </Checkbox>
+              </Col>
+            </Row>
+          )}
+
+          {(deviceRole === 'main' || giaoHangCuUseSupplier) && (
+            <Row gutter={[8, 8]} style={{ marginTop: 12, paddingLeft: 12, borderLeft: '2px solid #722ed1' }}>
+              <Col span={24}>
+                <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 4 }}>Cấu hình Acc phụ cấp đồ</div>
+                <Space size="small" wrap>
+                  <Select
+                    size="small"
+                    style={{ width: 200 }}
+                    allowClear
+                    placeholder="Chọn ID máy Acc phụ..."
+                    value={supplierDeviceId || undefined}
+                    onChange={(v) => setSupplierDeviceId(v || '')}
+                    options={(props.devicesOption || []).map((d) => ({ value: d.value, label: d.label || d.value }))}
+                  />
+                  <Select
+                    size="small"
+                    style={{ width: 115 }}
+                    value={friendTab}
+                    onChange={setFriendTab}
+                    options={[
+                      { value: 'friends', label: 'BẠN BÈ' },
+                      { value: 'facebook', label: 'FACEBOOK' },
+                    ]}
+                  />
+                  <span style={{ fontSize: 13 }}>Ô số:</span>
+                  <InputNumber size="small" min={1} max={5} value={friendSlot} onChange={(v) => setFriendSlot(v || 1)} style={{ width: 60 }} />
+                </Space>
+              </Col>
             </Row>
           )}
 
           <div style={{ marginTop: 32 }}>
-            <Button type="primary" block size="large" icon={<PlayCircleOutlined />} onClick={runAuto} disabled={!selectedAuto} style={{ height: 48, fontSize: 16, marginBottom: 16 }}>
-              CHẠY AUTO
+            <Button type="primary" block size="large" icon={<PlayCircleOutlined />} onClick={runAuto} disabled={deviceRole !== 'supplier' && !selectedAuto} style={{ height: 48, fontSize: 16, marginBottom: 16 }}>
+              {deviceRole === 'supplier' ? 'CHẠY TRỰC CẤP ĐỒ (ACC PHỤ)' : 'CHẠY AUTO'}
             </Button>
             <Flex gap="small">
               <Button block icon={<PlusOutlined />} onClick={() => { setEditingAuto(null); setCreateOpen(true); }}>

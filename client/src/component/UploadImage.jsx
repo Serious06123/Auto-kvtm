@@ -61,6 +61,11 @@ const UploadImage = () => {
     const [testLoading, setTestLoading] = useState(false)
     const [testResult, setTestResult] = useState(null)
     const [pickedPoint, setPickedPoint] = useState(null)
+    const [unknownIcons, setUnknownIcons] = useState([])
+    const [catalogCount, setCatalogCount] = useState(0)
+    const [collectDeviceId, setCollectDeviceId] = useState('')
+    const [collectingIcons, setCollectingIcons] = useState(false)
+    const [labelDrafts, setLabelDrafts] = useState({})
     const imgContainerRef = useRef(null)
     const imgRef = useRef(null)
 
@@ -77,9 +82,63 @@ const UploadImage = () => {
         }
     }
 
+    const fetchUnknownIcons = async () => {
+        try {
+            const { data } = await axios.get('/api/trade/icons/unknown')
+            setCatalogCount(data?.catalogCount || 0)
+            setUnknownIcons(Array.isArray(data?.items) ? data.items : [])
+        } catch (_) {}
+    }
+
     useEffect(() => {
         fetchImages()
+        fetchUnknownIcons()
+        axios.get('/api/settings').then(({ data }) => {
+            const list = data?.listDevices || []
+            setDevicesList(list)
+            if (list.length > 0) setCollectDeviceId((prev) => prev || list[0].value)
+        }).catch(() => {})
     }, [])
+
+    const handleCollectWarehouse = async () => {
+        if (!collectDeviceId) return message.warning('Vui lòng chọn thiết bị để quét Kho')
+        setCollectingIcons(true)
+        try {
+            const { data } = await axios.post('/api/trade/icons/collect', { deviceId: collectDeviceId, pages: 2 })
+            message.success(`Quét xong: khớp ${data.summary?.matchedCount || 0}, icon lạ mới ${data.summary?.unknownCount || 0}`)
+            fetchUnknownIcons()
+        } catch (err) {
+            message.error('Quét Kho thất bại: ' + (err.response?.data?.error || err.message))
+        } finally {
+            setCollectingIcons(false)
+        }
+    }
+
+    const handleLabelUnknown = async (file, fallbackKey = '') => {
+        const draft = labelDrafts[file] || {}
+        const key = (draft.itemKey ?? fallbackKey ?? '').trim()
+        if (!key) return message.warning('Nhập itemKey (VD: duas-say, bo-cuc)')
+        try {
+            await axios.post('/api/trade/icons/label', {
+                unknownFile: file,
+                itemKey: key,
+                category: draft.category || 'goods',
+            })
+            message.success(`Đã gán ${key}`)
+            fetchUnknownIcons()
+        } catch (err) {
+            message.error('Gán tên thất bại: ' + (err.response?.data?.error || err.message))
+        }
+    }
+
+    const handleDeleteUnknown = async (file) => {
+        try {
+            await axios.delete(`/api/trade/icons/unknown/${encodeURIComponent(file)}`)
+            fetchUnknownIcons()
+        } catch (err) {
+            message.error('Xóa thất bại: ' + (err.response?.data?.error || err.message))
+        }
+    }
 
     const showModal = () => {
         setIsModalOpen(true)
@@ -416,6 +475,85 @@ const UploadImage = () => {
                 bordered
             />
 
+            <Card
+                size="small"
+                style={{ marginTop: 20 }}
+                title={`Bộ Icon Đơn Hàng (Xe bò / KKC / Cú) — Đã có ${catalogCount} icon`}
+                extra={
+                    <Space size="small">
+                        <Select
+                            size="small"
+                            style={{ width: 190 }}
+                            placeholder="Chọn máy quét Kho..."
+                            value={collectDeviceId || undefined}
+                            onChange={setCollectDeviceId}
+                            options={devicesList.map((d) => ({ value: d.value, label: d.label || d.value }))}
+                        />
+                        <Button size="small" type="primary" loading={collectingIcons} onClick={handleCollectWarehouse}>
+                            Quét Kho lấy icon
+                        </Button>
+                    </Space>
+                }
+            >
+                {unknownIcons.length === 0 ? (
+                    <div style={{ color: '#888', fontSize: 13 }}>Chưa có icon lạ nào cần gán tên.</div>
+                ) : (
+                    <Table
+                        size="small"
+                        pagination={{ pageSize: 6 }}
+                        rowKey={(r) => r.file}
+                        dataSource={unknownIcons}
+                        columns={[
+                            {
+                                title: 'Ảnh',
+                                width: 64,
+                                render: (_, r) => (
+                                    <Image width={40} height={40} style={{ objectFit: 'contain' }} src={`/api/trade/icons/unknown/${encodeURIComponent(r.file)}/image`} />
+                                ),
+                            },
+                            {
+                                title: 'Gợi ý',
+                                width: 150,
+                                render: (_, r) => r.bestGuess ? <Tag>{r.bestGuess} ({r.bestScore})</Tag> : <Tag color="default">Chưa rõ</Tag>,
+                            },
+                            {
+                                title: 'Gán itemKey & Nhóm',
+                                render: (_, r) => {
+                                    const d = labelDrafts[r.file] || {}
+                                    return (
+                                        <Space size="small" wrap>
+                                            <Input
+                                                size="small"
+                                                style={{ width: 160 }}
+                                                placeholder="vd: duas-say"
+                                                value={d.itemKey ?? r.bestGuess ?? ''}
+                                                onChange={(e) => setLabelDrafts((prev) => ({ ...prev, [r.file]: { ...prev[r.file], itemKey: e.target.value } }))}
+                                            />
+                                            <Select
+                                                size="small"
+                                                style={{ width: 110 }}
+                                                value={d.category || 'goods'}
+                                                onChange={(v) => setLabelDrafts((prev) => ({ ...prev, [r.file]: { ...prev[r.file], category: v } }))}
+                                                options={[
+                                                    { value: 'tree', label: 'Nông sản' },
+                                                    { value: 'goods', label: 'Thành phẩm' },
+                                                    { value: 'mineral', label: 'Khoáng sản' },
+                                                    { value: 'other', label: 'Nâng kho' },
+                                                ]}
+                                            />
+                                            <Button size="small" type="primary" onClick={() => handleLabelUnknown(r.file, r.bestGuess)}>Gán tên</Button>
+                                            <Popconfirm title="Xóa icon rác?" onConfirm={() => handleDeleteUnknown(r.file)}>
+                                                <Button size="small" danger>Xóa</Button>
+                                            </Popconfirm>
+                                        </Space>
+                                    )
+                                },
+                            },
+                        ]}
+                    />
+                )}
+            </Card>
+
             {/* Add Image Modal */}
             <Modal
                 title="Upload Image & Add Key"
@@ -698,7 +836,7 @@ const UploadImage = () => {
                                             <div>Số vị trí khớp: <strong>{testResult.matches?.length || 0}</strong></div>
                                             {testResult.resolution && (
                                                 <div style={{ color: '#666' }}>
-                                                    Màn hình: {testResult.resolution} (scale {testResult.renderScale}×, khớp tại {testResult.usedScale}×)
+                                                    Màn hình: {testResult.resolution} ({testResult.mode || 'Gate 0'}, nguồn: {testResult.templateSource || 'item'}, khớp tại {testResult.usedScale}×)
                                                 </div>
                                             )}
                                         </div>

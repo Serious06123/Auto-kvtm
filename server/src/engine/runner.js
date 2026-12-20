@@ -8,6 +8,7 @@ const statusBus = require('../services/statusBus');
 const { sendAlert } = require('../services/notify');
 const stats = require('../services/stats');
 const activityLog = require('../services/activityLog');
+const tradeCoordinator = require('./tradeCoordinator');
 
 const SESSION_LOST_REGEX = /invalid session id|session not created|no such session|ECONNREFUSED|ECONNRESET|socket hang up|instrumentation process is not running|cannot be proxied to UiAutomator2/i;
 
@@ -23,7 +24,7 @@ const checkOcrRequirement = (queue) => {
             if (!x.isRunning) return false;
             const params = x.params || {};
             const opts = params.gameOptions || {};
-            return opts.kho1 || opts.kho2;
+            return opts.kho1 || opts.kho2 || opts.xeBo || opts.khinhKhiCau || opts.giaoHangCuUseSupplier;
         });
 
         if (needOcr) {
@@ -212,6 +213,7 @@ class Runner {
                 consecutiveErrors: 0,
                 isPaused: false,
                 stopAfterLoop: false,
+                tradeRole: params.gameOptions?.deviceRole || 'normal',
             });
 
             // Initialize log
@@ -527,11 +529,13 @@ class Runner {
                 }
             }
             statusBus.removeStatus(deviceId);
+            tradeCoordinator.unregisterDevice(deviceId);
         }
         return this;
     }
 
     async kill(deviceId) {
+        tradeCoordinator.unregisterDevice(deviceId);
         const idx = this.queue.findIndex(x => x.id === deviceId);
         if (idx !== -1) {
             const [entry] = this.queue.splice(idx, 1);

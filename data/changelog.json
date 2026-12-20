@@ -1,5 +1,16 @@
 [
     {
+        "version": "4.2.0",
+        "date": "2026-12-20",
+        "changes": [
+            "Bổ sung chế độ tương thích ngược 1000x1000 (1:1) chuẩn v4.0.1: tự động nhận diện tỷ lệ 1:1, dùng bộ 143 ảnh gốc item_1000/, khôi phục thao tác kéo 4 tầng một lần, sửa tọa độ nút Ở lại (57.2%, 60.2%), cuộn Launcher mới tìm game1 và đồng bộ ngưỡng nhận diện Giao Hàng Cú.",
+            "Thêm tính năng tự động Xe bò (Truck, 6 ô 2x3), Khinh khí cầu (Airship, 8 ô 2x4) và nâng cấp Giao Hàng Cú hỗ trợ đọc danh sách vật phẩm thiếu động theo vùng chữ đỏ có viền đen (không gọi OCR cho ô xanh sẵn có).",
+            "Thêm hệ thống điều phối Acc chính ↔ Acc phụ cấp đồ (tradeCoordinator FIFO mutex đa thiết bị): Acc phụ chuyên trực tầng trệt tự thu tiền ô đã bán, treo đúng số lượng thiếu (tắt quảng cáo, không tăng max giá bán), Acc chính tự sang nhà Acc phụ (mặc định tab BẠN BÈ, ô số 1) mua về giao; hỗ trợ chính sách Hybrid khi thiếu/hết hàng (mặc định không tự tiêu kim cương).",
+            "Import sẵn 125 icon vật phẩm chuẩn 1.0x (gồm 64 icon prod_*.png từ Auto-kvtm-klickr như duas-say, bo-cuc, bo-lai...) với tách nền kép flood-fill vào server/src/games/sky-garden/icons/ kèm bản dự phòng nền nâu icons_bando/ cho quầy bán hàng.",
+            "Nâng cấp OCR Server thêm endpoint POST /ocr_batch đọc hàng loạt ô thiếu trong 1 lượt HTTP, thêm API & card Web UI 'Bộ Icon Đơn Hàng' (Quét Kho 4x4, gán tên icon lạ), thêm nhóm Tham số 'Đơn hàng & Acc phụ', và cập nhật test suite (36/36 + M1-M8 + 11/11 test đơn hàng/giao dịch)."
+        ]
+    },
+    {
         "version": "4.1.0",
         "date": "2026-12-17",
         "changes": [

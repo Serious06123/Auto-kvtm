@@ -2,7 +2,11 @@ const { KeyCode, SwipeDirection } = require('../../engine/webdriverio')
 const { sanitizeDeviceId } = require('../../engine/adb')
 const { detectBugInROIs } = require('../../engine/image')
 const { createGeometry, createFloorEngine } = require('../../engine/geometry')
-const { ROI_ANCHORS, UI_ANCHORS } = require('./anchors')
+const { getRoiAnchor, getUiAnchors, getTruckSlotSpecs, getAirshipSlotSpecs, getOwlDetailRect } = require('./anchors')
+const tradeCoordinator = require('../../engine/tradeCoordinator')
+const { TradeState } = require('../../engine/tradeCoordinator')
+const { analyzeOrderSlots, detectOwlDynamicSlots } = require('./orderReader')
+const { getBandoTemplatePath } = require('./itemMatcher')
 const fs = require('fs')
 const {
     DelayTime,
@@ -30,6 +34,10 @@ const _getGeometry = (driver) => {
 const _getFloorEngine = (driver) => {
     const g = _getGeometry(driver)
     return createFloorEngine(g)
+}
+
+const _getAnchors = (driver) => {
+    return getUiAnchors(_getGeometry(driver))
 }
 
 const _getVisibleFloors = (driver) => {
@@ -174,11 +182,27 @@ const openGame = async (driver, _retryDepth = 0) => {
         return
     }
 
-    // Step 1: Handle Launcher (supports both new Launcher UI and legacy ZingPlay Launcher)
+    // Step 1: Handle Launcher (supports both new ZingPlay Launcher and legacy 1000x1000 Launcher)
+    // On 1:1 (1000x1000) and shorter screens, the new Launcher banner pushes "Game Vừa Chơi" (game1) below the fold -> swipe up to reveal it.
     let gamePosition = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.game1), null)
     let count = 0
     if (!gamePosition) {
-        while (count < P('game.loginRetry')) {
+        const gLaunch = _getGeometry(driver)
+        const scrollLauncherOnce = async () => {
+            const cx = Math.round(gLaunch.rawWidth * 0.5)
+            const sy = Math.round(gLaunch.rawHeight * 0.70)
+            const ey = Math.round(gLaunch.rawHeight * 0.22)
+            await _actionPx(driver, [
+                { duration: 0, x: cx, y: sy },
+                { duration: 300, x: cx, y: ey },
+            ])
+            await driver.sleep(0.8, { compensate: false })
+        }
+
+        await scrollLauncherOnce()
+        gamePosition = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.game1), null)
+
+        while (!gamePosition && count < P('game.loginRetry')) {
             if (driver.isStopped && driver.isStopped()) return
             if (await haveshoponscreen(driver)) {
                 await backToGame(driver)
@@ -194,7 +218,11 @@ const openGame = async (driver, _retryDepth = 0) => {
                 await driver.sleep(1.2, { compensate: false })
                 break
             }
-            await driver.sleep(1, { compensate: false })
+            if (count === 2) {
+                await scrollLauncherOnce()
+            } else {
+                await driver.sleep(1, { compensate: false })
+            }
             count++
         }
     }
@@ -225,13 +253,14 @@ const openGame = async (driver, _retryDepth = 0) => {
 
     // Re-sync orientation after switching from Launcher to Landscape Garden
     await driver.setCurrentWindowSize?.()
+    const gardenAnchors = _getAnchors(driver)
 
     for (let i = 0; i < P('game.backPressCount'); i++) {
         if (driver.isStopped && driver.isStopped()) return
         await driver.press(KeyCode.BACK)
         await driver.sleep(0.6, { compensate: false })
     }
-    await _tapAnchor(driver, UI_ANCHORS.quitStayButton)
+    await _tapAnchor(driver, gardenAnchors.openGameStayButton || gardenAnchors.quitStayButton)
     await driver.sleep(1, { compensate: false })
 
     let inGarden = false
@@ -265,41 +294,54 @@ const openChests = async (driver, skipPrepare = false) => {
         await goDownLast(driver)
     }
     const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
     const chestHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chest), SlotPositions.moruong)
     if (chestHit) {
-        // Bong bóng rương nằm phía trên thân tàu hải tặc ~72 design px -> bấm vào thân tàu ngay dưới bong bóng
-        const bubblePx = _coordToPx(driver, chestHit)
-        const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
-        const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
-        await _tapPx(driver, shipX, shipY)
-        await driver.sleep(0.2, { compensate: false })
-        await _tapPx(driver, shipX, shipY)
+        if (g.isSquare1to1) {
+            await _tapAnchor(driver, anchors.chestTapPrimary)
+            await driver.sleep(0.2, { compensate: false })
+            await _tapAnchor(driver, anchors.chestTapPrimary)
+        } else {
+            // Bong bóng rương nằm phía trên thân tàu hải tặc ~72 design px -> bấm vào thân tàu ngay dưới bong bóng
+            const bubblePx = _coordToPx(driver, chestHit)
+            const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
+            const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
+            await _tapPx(driver, shipX, shipY)
+            await driver.sleep(0.2, { compensate: false })
+            await _tapPx(driver, shipX, shipY)
+        }
         await driver.sleep(0.5, { compensate: false })
-        await _tapAnchor(driver, UI_ANCHORS.chestTapSecondary)
+        await _tapAnchor(driver, anchors.chestTapSecondary)
         await driver.sleep(0.2, { compensate: false })
-        await _tapAnchor(driver, UI_ANCHORS.chestTapSecondary)
+        await _tapAnchor(driver, anchors.chestTapSecondary)
         await driver.sleep(0.5, { compensate: false })
         for (let i = 0; i < 10; i++) {
-            await _tapAnchor(driver, UI_ANCHORS.chestCollectTap)
+            await _tapAnchor(driver, anchors.chestCollectTap)
             await driver.sleep(0.2, { compensate: false })
         }
         await backToGame(driver)
     } else {
         const chestAltHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.chest1), SlotPositions.moruong)
         if (chestAltHit) {
-            const bubblePx = _coordToPx(driver, chestAltHit)
-            const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
-            const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
-            await _tapPx(driver, shipX, shipY)
-            await driver.sleep(0.2, { compensate: false })
-            await _tapPx(driver, shipX, shipY)
+            if (g.isSquare1to1) {
+                await _tapAnchor(driver, anchors.chestAltPrimary)
+                await driver.sleep(0.2, { compensate: false })
+                await _tapAnchor(driver, anchors.chestAltPrimary)
+            } else {
+                const bubblePx = _coordToPx(driver, chestAltHit)
+                const shipX = Math.min(g.rawWidth - 1, bubblePx.x + Math.round(20 * g.renderScale))
+                const shipY = Math.min(g.rawHeight - 1, bubblePx.y + Math.round(72 * g.renderScale))
+                await _tapPx(driver, shipX, shipY)
+                await driver.sleep(0.2, { compensate: false })
+                await _tapPx(driver, shipX, shipY)
+            }
             await driver.sleep(0.5, { compensate: false })
-            await _tapAnchor(driver, UI_ANCHORS.chestAltSecondary)
+            await _tapAnchor(driver, anchors.chestAltSecondary)
             await driver.sleep(0.2, { compensate: false })
-            await _tapAnchor(driver, UI_ANCHORS.chestAltSecondary)
+            await _tapAnchor(driver, anchors.chestAltSecondary)
             await driver.sleep(0.5, { compensate: false })
             for (let i = 0; i < 10; i++) {
-                await _tapAnchor(driver, UI_ANCHORS.chestCollectTap)
+                await _tapAnchor(driver, anchors.chestCollectTap)
                 await driver.sleep(0.2, { compensate: false })
             }
             await backToGame(driver)
@@ -309,11 +351,12 @@ const openChests = async (driver, skipPrepare = false) => {
 }
 
 const backToGame = async (driver) => {
+    const anchors = _getAnchors(driver)
     for (let i = 0; i < P('game.backToGamePresses'); i++) {
         await driver.press(KeyCode.BACK)
         await driver.sleep(P('game.backToGameDelay'), { compensate: false })
     }
-    await _tapAnchor(driver, UI_ANCHORS.quitStayButton)
+    await _tapAnchor(driver, anchors.quitStayButton)
     await driver.sleep(0.5, { compensate: false })
 }
 
@@ -355,18 +398,24 @@ const goDownLast = async (driver) => {
     }
     await driver.sleep(P('scroll.delayAfterScroll'), { compensate: false })
 
-    let xuongDayHit = null
-    try {
-        if (typeof driver.getCoordinateItemOnScreen === 'function') {
-            xuongDayHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.goDownLast), SlotPositions.xuongday)
-        }
-    } catch (_) {
-        xuongDayHit = null
-    }
-    if (xuongDayHit) {
-        await _tapCoord(driver, xuongDayHit)
+    const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
+    if (g.isSquare1to1) {
+        await _tapAnchor(driver, anchors.groundReturnButton)
     } else {
-        await _tapAnchor(driver, UI_ANCHORS.groundReturnButton)
+        let xuongDayHit = null
+        try {
+            if (typeof driver.getCoordinateItemOnScreen === 'function') {
+                xuongDayHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.goDownLast), SlotPositions.xuongday)
+            }
+        } catch (_) {
+            xuongDayHit = null
+        }
+        if (xuongDayHit) {
+            await _tapCoord(driver, xuongDayHit)
+        } else {
+            await _tapAnchor(driver, anchors.groundReturnButton)
+        }
     }
 
     const sleepTime = Math.min(
@@ -398,9 +447,11 @@ const _buildVisiblePotPointsPx = (driver, floorCount, lastFloorPot) => {
 
 const _harvestVisibleChunk = async (driver, mutex, chunkFloors, lastFloorPot, skipBackToGame = false) => {
     if (mutex.value >= 1) return
+    const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
     const floorEngine = _getFloorEngine(driver)
     const row0 = floorEngine.resolveRow(0)
-    const openerPot = row0.potCenters[0]
+    const openerPot = row0.openerPot || row0.potCenters[0]
     const duration = P('plant.harvestSwipeDuration')
 
     await _tapPx(driver, openerPot.x, openerPot.y)
@@ -425,7 +476,9 @@ const _harvestVisibleChunk = async (driver, mutex, chunkFloors, lastFloorPot, sk
     }
 
     if (basketCoord && count <= P('plant.harvestMaxRetry')) {
-        const startPx = _coordToPx(driver, basketCoord)
+        const startPx = g.isSquare1to1
+            ? g.resolvePointToScreen(anchors.defaultBasketFallback)
+            : _coordToPx(driver, basketCoord)
         const potPoints = _buildVisiblePotPointsPx(driver, chunkFloors, lastFloorPot).map((p) => ({
             duration,
             x: p.x,
@@ -476,6 +529,7 @@ const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorInd
     const row = floorEngine.resolveRow(floorOffsetOnScreen)
     const targetPot = row.potCenters[potIndex] || row.potCenters[0]
     const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
 
     console.log(`Đang thử bắt bọ trực tiếp tại Chậu thứ ${potIndex + 1} ở Tầng ${absoluteFloorIndex + 1} (Tọa độ: ${targetPot.x}, ${targetPot.y} px)`)
 
@@ -492,8 +546,8 @@ const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorInd
     if (votxanh) {
         console.log(`Đã phát hiện thấy Vợt Xanh! Tiến hành kéo vợt bắt bọ.`)
         const netPx = _coordToPx(driver, votxanh)
-        const offsetX = Math.round(16 * g.renderScale)
-        const offsetY = Math.round(10 * g.renderScale)
+        const offsetX = g.isSquare1to1 ? Math.round(g.rawWidth * 0.02) : Math.round(16 * g.renderScale)
+        const offsetY = g.isSquare1to1 ? Math.round(g.rawHeight * 0.01) : Math.round(10 * g.renderScale)
         const pointList = [
             { duration: 0, x: netPx.x, y: netPx.y },
             {
@@ -504,7 +558,7 @@ const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorInd
         ]
         await _actionPx(driver, pointList)
         await driver.sleep(P('bug.afterNetDelay'), { compensate: false })
-        await _tapAnchor(driver, UI_ANCHORS.trayDismissSafeTap)
+        await _tapAnchor(driver, anchors.trayDismissSafeTap)
         await driver.sleep(P('bug.closePanelDelay'), { compensate: false })
         checkedPots.add(`${absoluteFloorIndex}_${potIndex}`)
         return true
@@ -512,7 +566,7 @@ const catchBugAtPot = async (driver, potIndex, absoluteFloorIndex, startFloorInd
         console.log(`Chậu thứ ${potIndex + 1} không có vợt xanh, đóng bảng chọn.`)
         checkedPots.add(potId)
         await driver.sleep(P('bug.closePanelDelay'), { compensate: false })
-        await _tapAnchor(driver, UI_ANCHORS.trayDismissSafeTap)
+        await _tapAnchor(driver, anchors.trayDismissSafeTap)
         await driver.sleep(P('bug.closePanelDelay'), { compensate: false })
         return false
     }
@@ -567,8 +621,11 @@ const findbugonfloor = async (driver, BugKeys) => {
     await goUp(driver, 1)
     await driver.sleep(1, { compensate: false })
 
-    const batchSize = _getVisibleFloors(driver) // 2 cho 16:9 & 4:3, 4 cho 1:1
-    const bugStepDesignPx = Number(P('bug.floorStepDesignPx')) || 282
+    const gBug = _getGeometry(driver)
+    const batchSize = _getVisibleFloors(driver) // 2 cho 16:9 & 4:3, 4 cho 1:1 (1000x1000)
+    const bugStepParam = gBug.isSquare1to1
+        ? (Number(P('bug.floorRowHeight')) || 220)
+        : (Number(P('bug.floorStepDesignPx')) || 282)
     let currentFloor = 1
     let totalCaught = 0
     let totalDetectedThisRun = 0
@@ -593,7 +650,7 @@ const findbugonfloor = async (driver, BugKeys) => {
         for (let floorOffset = 0; floorOffset < batchSize; floorOffset++) {
             const actualFloorIndex = startFloorIndex + floorOffset
             if (actualFloorIndex >= 10) break
-            const rowROIs = floorEngine.resolveBugROIsForRow(floorOffset, actualFloorIndex, bugStepDesignPx)
+            const rowROIs = floorEngine.resolveBugROIsForRow(floorOffset, actualFloorIndex, bugStepParam)
             allROIs.push(...rowROIs)
         }
 
@@ -707,10 +764,11 @@ const findbugonfloor = async (driver, BugKeys) => {
 }
 
 const findTreeOnScreen = async (driver, treeKey, isFindNext = true) => {
+    const anchors = _getAnchors(driver)
     let slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong)
     let retryCount = 0
     while (!slotItem && retryCount++ < 5) {
-        await _tapAnchor(driver, isFindNext ? UI_ANCHORS.seedNextArrow : UI_ANCHORS.seedPrevArrow)
+        await _tapAnchor(driver, isFindNext ? anchors.seedNextArrow : anchors.seedPrevArrow)
         await driver.sleep(0.2, { compensate: false })
         slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong)
     }
@@ -720,7 +778,8 @@ const findTreeOnScreen = async (driver, treeKey, isFindNext = true) => {
 const _plantVisibleChunk = async (driver, mutex, treeKey, chunkFloors, lastFloorPot, isFindNext = true, skipBackToGame = false) => {
     if (mutex.value >= 1) return
     const floorEngine = _getFloorEngine(driver)
-    const openerPot = floorEngine.resolveRow(0).potCenters[0]
+    const row0 = floorEngine.resolveRow(0)
+    const openerPot = row0.openerPot || row0.potCenters[0]
 
     await _tapPx(driver, openerPot.x, openerPot.y)
     await driver.sleep(P('plant.openMenuDelay'), { compensate: false })
@@ -849,17 +908,18 @@ const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex) => {
     }
 
     const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
     const safeSlot = Math.max(0, Math.round(Number(slot) || 0))
-    const pageIndex = Math.floor(safeSlot / UI_ANCHORS.makeSlotList.length)
-    const localSlotIndex = safeSlot % UI_ANCHORS.makeSlotList.length
+    const pageIndex = Math.floor(safeSlot / anchors.makeSlotList.length)
+    const localSlotIndex = safeSlot % anchors.makeSlotList.length
 
     for (let p = 0; p < pageIndex; p++) {
-        await _tapAnchor(driver, UI_ANCHORS.makeNextArrow)
+        await _tapAnchor(driver, anchors.makeNextArrow)
         await driver.sleep(0.25, { compensate: false })
     }
 
-    const recipePt = g.resolvePointToScreen(UI_ANCHORS.makeSlotList[localSlotIndex])
-    const dropPt = g.resolvePointToScreen(UI_ANCHORS.defaultProductDrop)
+    const recipePt = g.resolvePointToScreen(anchors.makeSlotList[localSlotIndex])
+    const dropPt = g.resolvePointToScreen(anchors.defaultProductDrop)
 
     for (let i = 0; i < number; i++) {
         await _actionPx(driver, [
@@ -870,10 +930,10 @@ const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex) => {
     }
     await driver.sleep(P('make.afterMakeDelay'), { compensate: false })
 
-    // Mở thông tin máy & bấm nút sửa độ bền máy (đa độ phân giải), sau đó đóng panel quay lại game
+    // Mở thông tin máy & bấm nút sửa độ bền máy (đa độ phân giải & 1000x1000), sau đó đóng panel quay lại game
     await _tapPx(driver, machineInfoPt.x, machineInfoPt.y)
     await driver.sleep(P('make.closePanelDelay'), { compensate: false })
-    await _tapAnchor(driver, UI_ANCHORS.makeRepairConfirmButton)
+    await _tapAnchor(driver, anchors.makeRepairConfirmButton)
     await driver.sleep(P('make.closePanelDelay'), { compensate: false })
     await backToGame(driver)
 }
@@ -893,6 +953,7 @@ const _formatTappedCoord = (driver) => {
 }
 
 const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2, maxPrice = false) => {
+    const anchors = _getAnchors(driver)
     while (itemId) {
         if (await driver.tapItemOnScreen(_getItemPath(itemId), SlotPositions.bando)) {
             driver.appendLog?.(`[Bán hàng] Bán ${itemId}${_formatTappedCoord(driver)}`)
@@ -900,7 +961,7 @@ const _sellSelectedItem = async (driver, option, items, itemId, isAds, mutex2, m
             const currentOption = _getItemOption(items, itemId, option)
             if (currentOption == SellItemOptions.other) {
                 await driver.sleep(0.3, { compensate: false })
-                await _tapAnchor(driver, UI_ANCHORS.sellOtherConfirmButton)
+                await _tapAnchor(driver, anchors.sellOtherConfirmButton)
             }
             mutex2.value++
             return _getItemId(items)
@@ -931,7 +992,8 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
         await goDownLast(driver)
         await driver.sleep(0.2, { compensate: false })
     }
-    await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
+    const anchors = _getAnchors(driver)
+    await _tapAnchor(driver, anchors.sellStallOpenButton)
     await driver.sleep(P('sell.openShopDelay'), { compensate: false })
 
     await _scrollShopToStart(driver)
@@ -954,7 +1016,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
             await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
             const currentOption = _getItemOption(items, itemId, option)
             if (activeOption !== currentOption) {
-                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
+                await _tapAnchor(driver, anchors.sellOptions[currentOption] || anchors.sellOptions[0])
                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                 activeOption = currentOption
             }
@@ -974,7 +1036,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
             await driver.sleep(P('sell.emptySlotDelay'), { compensate: false })
             const currentOption = _getItemOption(items, itemId, option)
             if (activeOption !== currentOption) {
-                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
+                await _tapAnchor(driver, anchors.sellOptions[currentOption] || anchors.sellOptions[0])
                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                 activeOption = currentOption
             }
@@ -994,9 +1056,9 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                 if (chuaqc) {
                     await _tapCoord(driver, chuaqc)
                     await driver.sleep(0.5, { compensate: false })
-                    await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostConfirmButton)
+                    await _tapAnchor(driver, anchors.sellAdsBoostConfirmButton)
                     await driver.sleep(0.5, { compensate: false })
-                    await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostCloseButton)
+                    await _tapAnchor(driver, anchors.sellAdsBoostCloseButton)
                 }
                 cnt--
             }
@@ -1004,8 +1066,8 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
         await driver.sleep(0.2, { compensate: false })
         if (count < 2) {
             const g = _getGeometry(driver)
-            const sStart = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftStart)
-            const sEnd = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftEnd)
+            const sStart = g.resolvePointToScreen(anchors.sellShelfSwipeLeftStart)
+            const sEnd = g.resolvePointToScreen(anchors.sellShelfSwipeLeftEnd)
             await _actionPx(driver, [
                 { duration: 0, x: sStart.x, y: sStart.y },
                 { duration: P('sell.scrollBackDuration'), x: sEnd.x, y: sEnd.y },
@@ -1032,7 +1094,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                             await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
                             const currentOption = _getItemOption(items, itemId, option)
                             if (activeOption !== currentOption) {
-                                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
+                                await _tapAnchor(driver, anchors.sellOptions[currentOption] || anchors.sellOptions[0])
                                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                                 activeOption = currentOption
                             }
@@ -1047,7 +1109,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                             await driver.sleep(P('sell.emptySlotDelay'), { compensate: false })
                             const currentOption = _getItemOption(items, itemId, option)
                             if (activeOption !== currentOption) {
-                                await _tapAnchor(driver, UI_ANCHORS.sellOptions[currentOption] || UI_ANCHORS.sellOptions[0])
+                                await _tapAnchor(driver, anchors.sellOptions[currentOption] || anchors.sellOptions[0])
                                 await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
                                 activeOption = currentOption
                             }
@@ -1061,7 +1123,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
                             await driver.press(KeyCode.BACK)
                         } else {
                             await backToGame(driver)
-                            await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
+                            await _tapAnchor(driver, anchors.sellEventStallOpenButton || anchors.sellStallOpenButton)
                             await driver.sleep(P('sell.openShopDelay'), { compensate: false })
                         }
                         break
@@ -1070,7 +1132,7 @@ const sellItems = async (driver, option, items, mutex, mutex2, removeItems = fal
             } else if (!loop) {
                 stallState.emptyCycles++
                 const recovery = await _recoverStaleShop(driver, stallState, {
-                    shopAnchor: UI_ANCHORS.sellStallOpenButton,
+                    shopAnchor: anchors.sellStallOpenButton,
                     scrollStart: true,
                 })
                 if (recovery === 'stopped' || recovery === 'max_restarts') {
@@ -1105,9 +1167,11 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
     driver.setStep?.(`Đang bán đồ sự kiện (${itemKey})`)
     await backToGame(driver)
     await goDownLast(driver)
-    const eventTabAnchor = UI_ANCHORS.sellOptions[SellItemOptions.events]
+    const anchors = _getAnchors(driver)
+    const eventTabAnchor = anchors.sellOptions[SellItemOptions.events]
+    const eventShopAnchor = anchors.sellEventStallOpenButton || anchors.sellStallOpenButton
 
-    await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
+    await _tapAnchor(driver, eventShopAnchor)
     await driver.sleep(P('sell.openShopDelay'), { compensate: false })
 
     let count = 0
@@ -1164,16 +1228,16 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
             if (chuaqc) {
                 await _tapCoord(driver, chuaqc)
                 await driver.sleep(0.5, { compensate: false })
-                await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostConfirmButton)
+                await _tapAnchor(driver, anchors.sellEventAdsBoostConfirmButton || anchors.sellAdsBoostConfirmButton)
                 await driver.sleep(0.5, { compensate: false })
-                await _tapAnchor(driver, UI_ANCHORS.sellAdsBoostCloseButton)
+                await _tapAnchor(driver, anchors.sellEventAdsBoostCloseButton || anchors.sellAdsBoostCloseButton)
             }
         }
         await driver.sleep(0.2, { compensate: false })
         if (count < 2) {
             const g = _getGeometry(driver)
-            const sStart = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftStart)
-            const sEnd = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeLeftEnd)
+            const sStart = g.resolvePointToScreen(anchors.sellEventShelfSwipeLeftStart || anchors.sellShelfSwipeLeftStart)
+            const sEnd = g.resolvePointToScreen(anchors.sellEventShelfSwipeLeftEnd || anchors.sellShelfSwipeLeftEnd)
             await _actionPx(driver, [
                 { duration: 0, x: sStart.x, y: sStart.y },
                 { duration: P('sell.eventScrollDuration'), x: sEnd.x, y: sEnd.y },
@@ -1184,14 +1248,14 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
         if (count > 2) {
             stallState.emptyCycles++
             const recovery = await _recoverStaleShop(driver, stallState, {
-                shopAnchor: UI_ANCHORS.sellStallOpenButton,
+                shopAnchor: eventShopAnchor,
                 scrollStart: false,
             })
             if (recovery === 'stopped' || recovery === 'max_restarts') {
                 break
             }
             if (recovery === 'waited') {
-                const ok = await _reopenShop(driver, UI_ANCHORS.sellStallOpenButton, false)
+                const ok = await _reopenShop(driver, eventShopAnchor, false)
                 if (!ok) break
             }
             count = 0
@@ -1204,24 +1268,26 @@ const sellEventItems = async (driver, itemKey, quantity = 9999, isAds = false, m
 }
 
 const buy8SlotItem = async (driver) => {
-    await _tapAnchor(driver, UI_ANCHORS.sellStallOpenButton)
+    const anchors = _getAnchors(driver)
+    await _tapAnchor(driver, anchors.sellStallOpenButton)
     await driver.sleep(0.3, { compensate: false })
 
     let count = 2
     while (count-- > 0) {
-        for (let i = 0; i < UI_ANCHORS.sellSlotList.length; i++) {
-            await _tapAnchor(driver, UI_ANCHORS.sellSlotList[i])
+        for (let i = 0; i < anchors.sellSlotList.length; i++) {
+            await _tapAnchor(driver, anchors.sellSlotList[i])
         }
     }
-    await _tapAnchor(driver, UI_ANCHORS.groundReturnButton)
+    await _tapAnchor(driver, anchors.groundReturnButton)
     await driver.sleep(0.7, { compensate: false })
 }
 
 const goFriendHouse = async (driver, index) => {
-    const idx = Math.max(0, Math.min(UI_ANCHORS.friendHouseList.length - 1, Number(index) || 0))
+    const anchors = _getAnchors(driver)
+    const idx = Math.max(0, Math.min(anchors.friendHouseList.length - 1, Number(index) || 0))
     await driver.tapItemOnScreen(_getItemPath(ItemKeys.friendHouse), SlotPositions.p3p4)
     await driver.sleep(0.5, { compensate: false })
-    await _tapAnchor(driver, UI_ANCHORS.friendHouseList[idx])
+    await _tapAnchor(driver, anchors.friendHouseList[idx])
     await driver.sleep(P('game.friendVisitDelay'), { compensate: false })
     _resetFloorTracking(driver)
 }
@@ -1236,13 +1302,14 @@ const makeEvents = async (driver) => {
     if (await driver.tapItemOnScreen(_getItemPath(ItemKeys.livestockEvents), SlotPositions.p4)) {
         await driver.sleep(2, { compensate: false })
         const g = _getGeometry(driver)
-        const swipeStart = g.resolvePointToScreen(UI_ANCHORS.makeEventsSwipeStart)
-        const swipeEnd = g.resolvePointToScreen(UI_ANCHORS.makeEventsSwipeEnd)
-        const dragStart = g.resolvePointToScreen(UI_ANCHORS.makeEventsDragStart)
-        const dragEnd = g.resolvePointToScreen(UI_ANCHORS.makeEventsDragEnd)
+        const anchors = _getAnchors(driver)
+        const swipeStart = g.resolvePointToScreen(anchors.makeEventsSwipeStart)
+        const swipeEnd = g.resolvePointToScreen(anchors.makeEventsSwipeEnd)
+        const dragStart = g.resolvePointToScreen(anchors.makeEventsDragStart)
+        const dragEnd = g.resolvePointToScreen(anchors.makeEventsDragEnd)
 
         for (let i = 0; i < 5; i++) {
-            await _tapAnchor(driver, UI_ANCHORS.makeEventsBottomTap)
+            await _tapAnchor(driver, anchors.makeEventsBottomTap)
             await driver.sleep(1, { compensate: false })
         }
         for (let i = 0; i < 2; i++) {
@@ -1253,7 +1320,7 @@ const makeEvents = async (driver) => {
         }
         await driver.sleep(1, { compensate: false })
         for (let i = 0; i < 5; i++) {
-            await _tapAnchor(driver, UI_ANCHORS.makeEventsItemTap)
+            await _tapAnchor(driver, anchors.makeEventsItemTap)
             await driver.sleep(1, { compensate: false })
         }
         for (let i = 0; i < 3; i++) {
@@ -1401,16 +1468,17 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
             await goDownLast(driver)
             await driver.sleep(0.5, { compensate: false })
         }
+        const anchors = _getAnchors(driver)
         if (!panelAlreadyOpen) {
-            await _tapAnchor(driver, UI_ANCHORS.warehouseOpenButton)
+            await _tapAnchor(driver, anchors.warehouseOpenButton)
             await driver.sleep(0.5, { compensate: false })
         }
         if (type == 1) {
-            await _tapAnchor(driver, UI_ANCHORS.warehouseTab1)
+            await _tapAnchor(driver, anchors.warehouseTab1)
             await driver.sleep(1, { compensate: false })
         }
         if (type == 2) {
-            await _tapAnchor(driver, UI_ANCHORS.warehouseTab2)
+            await _tapAnchor(driver, anchors.warehouseTab2)
             await driver.sleep(1, { compensate: false })
         }
         const screenshotDataRaw = await driver.screenshot()
@@ -1421,7 +1489,7 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
                 : screenshotDataRaw.value || ''
 
         const g = _getGeometry(driver)
-        const ocrRect = g.resolveRegionToScreen(ROI_ANCHORS.readkho)
+        const ocrRect = g.resolveRegionToScreen(getRoiAnchor(SlotPositions.readkho, g))
 
         await ensurePythonServer()
 
@@ -1638,7 +1706,8 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
         await driver.sleep(1, { compensate: false })
     }
 
-    await _tapAnchor(driver, UI_ANCHORS.owlOpenButton)
+    const anchors = _getAnchors(driver)
+    await _tapAnchor(driver, anchors.owlOpenButton)
     await driver.sleep(1.5, { compensate: false })
 
     // 1. Đơn hàng hằng ngày FREE
@@ -1830,7 +1899,458 @@ const giaoHangCu = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare =
         }
     }
 
+    // 5. Nhờ Acc phụ cấp đồ cho đơn thường đang thiếu (tùy chọn, mặc định tắt)
+    if (gameOptions.giaoHangCuUseSupplier && gameOptions.supplierDeviceId) {
+        console.log(`[Giao hàng cú] Đang kiểm tra đơn thường thiếu đồ để nhờ Acc phụ...`)
+        let attempts = 0
+        while (attempts++ < 3) {
+            if (driver.isStopped && driver.isStopped()) break
+            const donThuong = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcDonThuong), SlotPositions.giaohangcu)
+            if (!donThuong) break
+            await _tapCoord(driver, donThuong)
+            await driver.sleep(0.7, { compensate: false })
+
+            const g = _getGeometry(driver)
+            const detailRect = getOwlDetailRect(g)
+            const scale = g.isSquare1to1 ? g.squareScale : g.renderScale
+            const buf = await _captureScreenshotBuffer(driver)
+            if (!buf) break
+            const redSlots = await detectOwlDynamicSlots(buf, detailRect, scale, { onlyRed: true })
+            if (redSlots.length === 0) {
+                const btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
+                if (btnGiao) {
+                    await _tapCoord(driver, btnGiao)
+                    await driver.sleep(1, { compensate: false })
+                }
+                continue
+            }
+
+            await ensurePythonServer()
+            const analysis = await analyzeOrderSlots(buf, redSlots, {
+                source: 'owl',
+                scales: [0.65, 0.72, 0.79, 0.86, 0.93].map((v) => Number((v * scale).toFixed(3))),
+            })
+            if (analysis.unknownSlots.length > 0 || analysis.errorSlots.length > 0) {
+                driver.appendLog?.(`[Giao hàng cú] Bỏ qua đơn do có ${analysis.unknownSlots.length} icon lạ / ${analysis.errorSlots.length} lỗi OCR.`)
+                break
+            }
+            if (analysis.missingItems.length === 0) break
+
+            const tradeRes = await fulfillShortageViaSupplier(driver, gameOptions, analysis, 'owl')
+            await _tapAnchor(driver, anchors.owlOpenButton)
+            await driver.sleep(1.2, { compensate: false })
+            if (tradeRes.ok) {
+                const reDon = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcDonThuong), SlotPositions.giaohangcu)
+                if (reDon) {
+                    await _tapCoord(driver, reDon)
+                    await driver.sleep(0.6, { compensate: false })
+                }
+                const btnGiao = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.ghcGiaoHang), SlotPositions.kimcuongcu)
+                if (btnGiao) {
+                    await _tapCoord(driver, btnGiao)
+                    await driver.sleep(1, { compensate: false })
+                }
+            } else {
+                const policy = gameOptions.onMissingPolicy || 'hybrid'
+                if (policy === 'cancel' || policy === 'hybrid') {
+                    await _tapAnchor(driver, anchors.owlDeleteButton)
+                    await driver.sleep(0.8, { compensate: false })
+                }
+                break
+            }
+        }
+    }
+
     await backToGame(driver)
+}
+
+const _captureScreenshotBuffer = async (driver) => {
+    const raw = await driver.screenshot()
+    if (!raw) return null
+    if (Buffer.isBuffer(raw)) return raw
+    const b64 = typeof raw === 'string' ? raw : raw.value || ''
+    return b64 ? Buffer.from(b64, 'base64') : null
+}
+
+const goFriendHouseByConfig = async (driver, gameOptions = {}) => {
+    const anchors = _getAnchors(driver)
+    const tab = gameOptions.friendTab === 'facebook' ? 'facebook' : 'friends'
+    // UI uses 1-based slot (default 1); code array index is 0-based
+    const uiSlot = Math.max(1, Math.min(anchors.friendHouseList.length, Math.round(Number(gameOptions.friendSlot) || 1)))
+    const idx = uiSlot - 1
+
+    await driver.tapItemOnScreen(_getItemPath(ItemKeys.friendHouse), SlotPositions.p3p4)
+    await driver.sleep(0.6, { compensate: false })
+    if (tab === 'facebook' && anchors.friendsTabFacebook) {
+        await _tapAnchor(driver, anchors.friendsTabFacebook)
+        await driver.sleep(0.5, { compensate: false })
+    } else if (anchors.friendsTabFriends) {
+        await _tapAnchor(driver, anchors.friendsTabFriends)
+        await driver.sleep(0.4, { compensate: false })
+    }
+    await _tapAnchor(driver, anchors.friendHouseList[idx])
+    await driver.sleep(P('game.friendVisitDelay'), { compensate: false })
+    _resetFloorTracking(driver)
+}
+
+const _findNearestStallSlotIndex = (driver, coord) => {
+    const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
+    const target = _coordToPx(driver, coord)
+    let bestIdx = 0
+    let bestDist = Infinity
+    for (let i = 0; i < anchors.sellSlotList.length; i++) {
+        const pt = g.resolvePointToScreen(anchors.sellSlotList[i])
+        const d = Math.hypot(pt.x - target.x, pt.y - target.y)
+        if (d < bestDist) {
+            bestDist = d
+            bestIdx = i
+        }
+    }
+    return bestIdx
+}
+
+const _swipeStallPage = async (driver, direction = 'left') => {
+    const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
+    const startA = direction === 'right' ? anchors.sellShelfSwipeRightStart : anchors.sellShelfSwipeLeftStart
+    const endA = direction === 'right' ? anchors.sellShelfSwipeRightEnd : anchors.sellShelfSwipeLeftEnd
+    const sStart = g.resolvePointToScreen(startA)
+    const sEnd = g.resolvePointToScreen(endA)
+    await _actionPx(driver, [
+        { duration: 0, x: sStart.x, y: sStart.y },
+        { duration: P('sell.scrollShopDuration'), x: sEnd.x, y: sEnd.y },
+    ])
+    await driver.sleep(P('sell.afterScrollDelay'), { compensate: false })
+}
+
+const _deliverReadySlots = async (driver, slotSpecs, readyIndices = []) => {
+    for (const idx of readyIndices) {
+        if (driver.isStopped && driver.isStopped()) break
+        const spec = slotSpecs.find((s) => s.index === idx)
+        if (!spec) continue
+        await _tapPx(driver, spec.tap.x, spec.tap.y)
+        await driver.sleep(0.35, { compensate: false })
+    }
+}
+
+const _handleOrderGemCooldownIfEnabled = async (driver, gameOptions, sourceLabel) => {
+    if (!gameOptions.useGemSkipCooldown) return false
+    // Safe guard: never click unknown coords to spend KC without verified gem-skip template/anchor
+    driver.appendLog?.(`[${sourceLabel}] Đã bật dùng KC xóa hồi chiêu nhưng chưa cấu hình ảnh/nút KC an toàn -> bỏ qua, không trừ KC.`)
+    return false
+}
+
+const fulfillShortageViaSupplier = async (driver, gameOptions = {}, analysis = {}, source = 'order') => {
+    const supplierId = gameOptions.supplierDeviceId
+    if (!supplierId || !analysis.missingItems || analysis.missingItems.length === 0) {
+        return { ok: false, state: TradeState.OUT_OF_STOCK, reason: 'missing_supplier_or_items' }
+    }
+    const timeoutMs = (Number(P('trade.waitTimeoutSec')) || 90) * 1000
+    driver.setStep?.(`[${source}] Đang chờ Acc phụ (${supplierId}) cấp ${analysis.missingItems.length} món...`)
+    driver.appendLog?.(`[Trade:${source}] Gửi yêu cầu tới ${supplierId}: ${analysis.missingItems.map((m) => `${m.itemKey} x${m.totalMissing}`).join(', ')}`)
+
+    const ready = await tradeCoordinator.requestSupply({
+        mainId: driver.deviceId || 'unknown',
+        supplierId,
+        source,
+        items: analysis.missingItems,
+        timeoutMs,
+        isStopped: () => Boolean(driver.isStopped && driver.isStopped()),
+    })
+
+    if (!ready || ready.state !== TradeState.READY || !Array.isArray(ready.listedSlots) || ready.listedSlots.length === 0) {
+        const state = ready ? ready.state : TradeState.TIMEOUT
+        driver.appendLog?.(`[Trade:${source}] Acc phụ không cấp đủ (${state}): ${ready?.error || ''}`)
+        return { ok: false, state, outOfStock: ready?.outOfStock || [], error: ready?.error }
+    }
+
+    tradeCoordinator.markMainBuying(ready.id)
+    let bought = 0
+    try {
+        driver.setStep?.(`[${source}] Sang nhà Acc phụ mua ${ready.listedSlots.length} ô...`)
+        await backToGame(driver)
+        await goFriendHouseByConfig(driver, gameOptions)
+
+        const anchors = _getAnchors(driver)
+        await _tapAnchor(driver, anchors.sellStallOpenButton)
+        await driver.sleep(P('sell.openShopDelay'), { compensate: false })
+        await _scrollShopToStart(driver)
+
+        let currentPage = 0
+        const retries = Math.max(1, Math.min(5, Math.round(Number(P('trade.buyRetryPerSlot')) || 2)))
+        const sortedSlots = [...ready.listedSlots].sort((a, b) => (a.pageIndex || 0) - (b.pageIndex || 0))
+        for (const slot of sortedSlots) {
+            if (driver.isStopped && driver.isStopped()) break
+            const targetPage = Math.max(0, Number(slot.pageIndex) || 0)
+            while (currentPage < targetPage) {
+                await _swipeStallPage(driver, 'left')
+                currentPage++
+            }
+            while (currentPage > targetPage) {
+                await _swipeStallPage(driver, 'right')
+                currentPage--
+            }
+            const slotAnchor = anchors.sellSlotList[slot.slotIndex] || anchors.sellSlotList[0]
+            for (let r = 0; r < retries; r++) {
+                await _tapAnchor(driver, slotAnchor)
+                await driver.sleep(0.35, { compensate: false })
+            }
+            bought++
+            driver.appendLog?.(`[Trade:${source}] Mua ô #${slot.slotIndex + 1} (trang ${targetPage + 1}): ${slot.itemKey} x${slot.qty}`)
+        }
+
+        await backToGame(driver)
+        await goMyHouse(driver)
+        tradeCoordinator.reportMainDone(ready.id, { bought })
+        return {
+            ok: ready.outOfStock.length === 0 && bought > 0,
+            partial: bought > 0 && ready.outOfStock.length > 0,
+            state: TradeState.DONE,
+            bought,
+            outOfStock: ready.outOfStock || [],
+        }
+    } catch (err) {
+        tradeCoordinator.reportMainAborted(ready.id, err.message || String(err))
+        await goMyHouse(driver).catch(() => {})
+        return { ok: false, state: TradeState.ABORTED, error: err.message || String(err) }
+    }
+}
+
+const _runGridOrderFlow = async (driver, gameOptions, skipPrepare, cfg) => {
+    const { source, label, openAnchor, closeAnchor, cancelAnchor, getSlotsFn, policy } = cfg
+    driver.setStep?.(`Đang kiểm tra ${label}`)
+    if (!skipPrepare) {
+        await backToGame(driver)
+        await goDownLast(driver)
+        await driver.sleep(0.8, { compensate: false })
+    }
+
+    const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
+    const slotSpecs = getSlotsFn(g)
+
+    await _tapAnchor(driver, anchors[openAnchor])
+    await driver.sleep(1.2, { compensate: false })
+
+    const buf = await _captureScreenshotBuffer(driver)
+    if (!buf) {
+        await _tapAnchor(driver, anchors[closeAnchor])
+        return
+    }
+
+    const hasRed = await (async () => {
+        // Quick pre-check: only spin up Python OCR if any slot actually needs OCR
+        const analysis = await analyzeOrderSlots(buf, slotSpecs, {
+            source,
+            ocrBatchFn: async () => { throw new Error('__NEED_OCR__') },
+            saveUnknown: false,
+        })
+        return { analysis, needOcr: analysis.errorSlots.some((e) => e.reason === 'ocr_failed') }
+    })()
+
+    let analysis = hasRed.analysis
+    if (hasRed.needOcr) {
+        await ensurePythonServer()
+        analysis = await analyzeOrderSlots(buf, slotSpecs, { source })
+    }
+
+    driver.appendLog?.(`[${label}] Xanh=${analysis.readySlots.length}, Thiếu=${analysis.missingItems.length}, Icon lạ=${analysis.unknownSlots.length}, Lỗi OCR=${analysis.errorSlots.length}`)
+
+    if (analysis.missingItems.length === 0 && analysis.unknownSlots.length === 0 && analysis.errorSlots.length === 0) {
+        if (analysis.readySlots.length > 0) {
+            await _deliverReadySlots(driver, slotSpecs, analysis.readySlots)
+            await driver.sleep(0.8, { compensate: false })
+            await _handleOrderGemCooldownIfEnabled(driver, gameOptions, label)
+        }
+        await _tapAnchor(driver, anchors[closeAnchor])
+        await backToGame(driver)
+        return
+    }
+
+    if (analysis.unknownSlots.length > 0 || analysis.errorSlots.length > 0) {
+        driver.appendLog?.(`[${label}] Phát hiện ${analysis.unknownSlots.length} icon lạ / ${analysis.errorSlots.length} lỗi OCR -> bỏ qua chuyến để không hủy nhầm.`)
+        await _tapAnchor(driver, anchors[closeAnchor])
+        await backToGame(driver)
+        return
+    }
+
+    let fulfilled = false
+    if (gameOptions.tradeEnabled && gameOptions.supplierDeviceId && analysis.missingItems.length > 0) {
+        const tradeRes = await fulfillShortageViaSupplier(driver, gameOptions, analysis, source)
+        fulfilled = Boolean(tradeRes.ok)
+        if (fulfilled) {
+            await _tapAnchor(driver, anchors[openAnchor])
+            await driver.sleep(1.2, { compensate: false })
+            await _deliverReadySlots(driver, slotSpecs, slotSpecs.map((s) => s.index))
+            await driver.sleep(0.8, { compensate: false })
+            await _handleOrderGemCooldownIfEnabled(driver, gameOptions, label)
+            await _tapAnchor(driver, anchors[closeAnchor])
+            await backToGame(driver)
+            return
+        }
+        // Re-open panel to apply cancel/skip policy if trade failed
+        await _tapAnchor(driver, anchors[openAnchor])
+        await driver.sleep(1.0, { compensate: false })
+    }
+
+    if (policy === 'cancel' || policy === 'hybrid') {
+        driver.appendLog?.(`[${label}] Không đủ hàng -> Hủy chuyến (chế độ ${policy}).`)
+        await _tapAnchor(driver, anchors[cancelAnchor])
+        await driver.sleep(0.8, { compensate: false })
+        await _handleOrderGemCooldownIfEnabled(driver, gameOptions, label)
+    } else {
+        if (analysis.readySlots.length > 0) {
+            await _deliverReadySlots(driver, slotSpecs, analysis.readySlots)
+            await driver.sleep(0.5, { compensate: false })
+        }
+        await _tapAnchor(driver, anchors[closeAnchor])
+    }
+    await backToGame(driver)
+}
+
+const xeBo = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare = false) => {
+    if (!gameOptions.xeBo) return
+    if (loopIndex % (gameOptions.xeBoFrequency || 1) !== 0) return
+    await _runGridOrderFlow(driver, gameOptions, skipPrepare, {
+        source: 'truck',
+        label: 'Xe bò',
+        openAnchor: 'truckOpenButton',
+        closeAnchor: 'truckCloseButton',
+        cancelAnchor: 'truckCancelButton',
+        getSlotsFn: getTruckSlotSpecs,
+        policy: gameOptions.xeBoOnMissing || 'hybrid',
+    })
+}
+
+const khinhKhiCau = async (driver, gameOptions = {}, loopIndex = 0, skipPrepare = false) => {
+    if (!gameOptions.khinhKhiCau) return
+    if (loopIndex % (gameOptions.khinhKhiCauFrequency || 1) !== 0) return
+    await _runGridOrderFlow(driver, gameOptions, skipPrepare, {
+        source: 'airship',
+        label: 'Khinh khí cầu',
+        openAnchor: 'airshipOpenButton',
+        closeAnchor: 'airshipCloseButton',
+        cancelAnchor: 'airshipCancelButton',
+        getSlotsFn: getAirshipSlotSpecs,
+        policy: gameOptions.khinhKhiCauOnMissing || 'hybrid',
+    })
+}
+
+const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
+    const supId = driver.deviceId || 'unknown'
+    const pollMs = Math.max(300, Math.min(5000, Number(P('trade.supplierLoopPollMs')) || 1000))
+    const maxPages = Math.max(1, Math.min(8, Number(P('trade.supplierMaxStallPages')) || 3))
+    const timeoutMs = (Number(P('trade.waitTimeoutSec')) || 90) * 1000
+    const anchors = _getAnchors(driver)
+
+    tradeCoordinator.registerSupplier(supId, {
+        role: 'supplier',
+        friendTab: gameOptions.friendTab || 'friends',
+        friendSlot: Number(gameOptions.friendSlot) || 1,
+    })
+    driver.setStep?.('[Acc phụ] Đang trực tầng trệt chờ cấp đồ...')
+    driver.appendLog?.(`[Acc phụ] Đã sẵn sàng trực cấp đồ (deviceId=${supId}, isAds=false, maxPrice=false).`)
+
+    try {
+        while (!(driver.isStopped && driver.isStopped())) {
+            if (typeof driver.waitIfPaused === 'function') await driver.waitIfPaused()
+            const req = await tradeCoordinator.waitNextRequest(supId, pollMs, () => Boolean(driver.isStopped && driver.isStopped()))
+            if (!req) continue
+
+            driver.setStep?.(`[Acc phụ] Đang chuẩn bị đồ cho ${req.mainId} (${req.source})...`)
+            const listedSlots = []
+            const outOfStock = []
+            let stallFull = false
+
+            await backToGame(driver)
+            await _tapAnchor(driver, anchors.sellStallOpenButton)
+            await driver.sleep(P('sell.openShopDelay'), { compensate: false })
+            await _scrollShopToStart(driver)
+
+            let currentPage = 0
+            const findAndFreeSlot = async () => {
+                while (currentPage < maxPages) {
+                    const sold = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.soldSlot), SlotPositions.quayhang)
+                    if (sold) {
+                        await _tapCoord(driver, sold)
+                        await driver.sleep(0.1, { compensate: false })
+                        await _tapCoord(driver, sold)
+                        await driver.sleep(P('sell.collectMoneyDelay'), { compensate: false })
+                    }
+                    const empty = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptySellSlot), SlotPositions.quayhang)
+                    if (empty) {
+                        return { coord: empty, pageIndex: currentPage, slotIndex: _findNearestStallSlotIndex(driver, empty) }
+                    }
+                    if (currentPage < maxPages - 1) {
+                        await _swipeStallPage(driver, 'left')
+                        currentPage++
+                    } else {
+                        break
+                    }
+                }
+                return null
+            }
+
+            for (const item of req.items) {
+                if (driver.isStopped && driver.isStopped()) break
+                const tplPath = getBandoTemplatePath(item.itemKey)
+                if (!tplPath) {
+                    outOfStock.push({ itemKey: item.itemKey, reason: 'missing_bando_template' })
+                    continue
+                }
+                const stacks = Array.isArray(item.stacks) ? item.stacks : [Math.min(10, item.totalMissing || 1)]
+                for (const qty of stacks) {
+                    if (driver.isStopped && driver.isStopped()) break
+                    const slot = await findAndFreeSlot()
+                    if (!slot) {
+                        stallFull = true
+                        outOfStock.push({ itemKey: item.itemKey, qty, reason: 'stall_full' })
+                        break
+                    }
+                    await _tapCoord(driver, slot.coord)
+                    await driver.sleep(P('sell.emptySlotDelay'), { compensate: false })
+                    const optIdx = Number.isFinite(Number(item.option)) ? Number(item.option) : SellItemOptions.goods
+                    await _tapAnchor(driver, anchors.sellOptions[optIdx] || anchors.sellOptions[SellItemOptions.goods])
+                    await driver.sleep(P('sell.selectSlotDelay'), { compensate: false })
+
+                    const picked = await driver.tapItemOnScreen(tplPath, SlotPositions.bando)
+                    if (!picked) {
+                        await driver.press(KeyCode.BACK)
+                        await driver.sleep(0.3, { compensate: false })
+                        outOfStock.push({ itemKey: item.itemKey, qty, reason: 'not_in_stock' })
+                        break
+                    }
+
+                    // Always disable ads and force regular price (never maxSellPrice) when supplying main account
+                    await _sell(driver, false, { targetQty: qty, maxPrice: false, explicitMaxPrice: true })
+                    if (optIdx === SellItemOptions.other) {
+                        await driver.sleep(0.3, { compensate: false })
+                        await _tapAnchor(driver, anchors.sellOtherConfirmButton)
+                    }
+                    listedSlots.push({
+                        pageIndex: slot.pageIndex,
+                        slotIndex: slot.slotIndex,
+                        itemKey: item.itemKey,
+                        qty,
+                    })
+                    driver.appendLog?.(`[Acc phụ] Đã treo ${item.itemKey} x${qty} tại trang ${slot.pageIndex + 1} ô #${slot.slotIndex + 1} (tắt QC)`)
+                }
+                if (stallFull) break
+            }
+
+            await backToGame(driver)
+            const report = tradeCoordinator.reportSupplierReady(req.id, { listedSlots, outOfStock, stallFull })
+            if (report && report.state === TradeState.READY) {
+                driver.setStep?.(`[Acc phụ] Đã treo ${listedSlots.length} ô, chờ ${req.mainId} mua...`)
+                await tradeCoordinator.waitMainDone(req.id, timeoutMs, () => Boolean(driver.isStopped && driver.isStopped()))
+                driver.appendLog?.(`[Acc phụ] Hoàn tất giao dịch ${req.id}.`)
+            }
+            driver.setStep?.('[Acc phụ] Đang trực tầng trệt chờ cấp đồ...')
+        }
+    } finally {
+        tradeCoordinator.unregisterDevice(supId)
+    }
 }
 
 const vongQuayHeFree = async (driver, skipPrepare = false) => {
@@ -1846,7 +2366,9 @@ const vongQuayHeFree = async (driver, skipPrepare = false) => {
     if (iconFree) {
         const g = _getGeometry(driver)
         const freePx = _coordToPx(driver, iconFree)
-        const wheelOffsetPx = Math.round(42 * g.renderScale)
+        const wheelOffsetPx = g.isSquare1to1
+            ? Math.round(g.rawHeight * 0.05)
+            : Math.round(42 * g.renderScale)
         await _tapPx(driver, freePx.x, Math.min(g.rawHeight - 1, freePx.y + wheelOffsetPx))
         await driver.sleep(1.5, { compensate: false })
 
@@ -1888,6 +2410,11 @@ module.exports = {
     shutdownPythonServer,
     giaoHangCu,
     vongQuayHeFree,
+    xeBo,
+    khinhKhiCau,
+    goFriendHouseByConfig,
+    fulfillShortageViaSupplier,
+    runSupplierDutyLoop,
 }
 
 // ===== Private helpers =====
@@ -1907,8 +2434,9 @@ const _scrollShopToStart = async (driver) => {
     const configuredBetween = Number(P('scroll.delayBetweenSwipe'))
     const betweenDelay = configuredBetween > 0 ? Math.max(0.2, configuredBetween) : 0
     const g = _getGeometry(driver)
-    const sStart = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeRightStart)
-    const sEnd = g.resolvePointToScreen(UI_ANCHORS.sellShelfSwipeRightEnd)
+    const anchors = _getAnchors(driver)
+    const sStart = g.resolvePointToScreen(anchors.sellShelfSwipeRightStart)
+    const sEnd = g.resolvePointToScreen(anchors.sellShelfSwipeRightEnd)
     await _actionPx(driver, [
         { duration: 0, x: sStart.x, y: sStart.y },
         { duration: P('sell.scrollShopDuration'), x: sEnd.x, y: sEnd.y },
@@ -1921,10 +2449,11 @@ const _scrollShopToStart = async (driver) => {
     await driver.sleep(P('sell.afterScrollToStartDelay'), { compensate: false })
 }
 
-const _reopenShop = async (driver, shopAnchor = UI_ANCHORS.sellStallOpenButton, scrollStart = true) => {
+const _reopenShop = async (driver, shopAnchor = null, scrollStart = true) => {
+    const targetShop = shopAnchor || _getAnchors(driver).sellStallOpenButton
     await backToGame(driver)
     if (!(await _sleepInterruptible(driver, 1.5))) return false
-    await _tapAnchor(driver, shopAnchor)
+    await _tapAnchor(driver, targetShop)
     await driver.sleep(P('sell.openShopDelay'), { compensate: false })
     if (scrollStart) {
         await _scrollShopToStart(driver)
@@ -1932,8 +2461,9 @@ const _reopenShop = async (driver, shopAnchor = UI_ANCHORS.sellStallOpenButton, 
     return !(driver.isStopped && driver.isStopped())
 }
 
-const _recoverStaleShop = async (driver, stallState, { shopAnchor = UI_ANCHORS.sellStallOpenButton, scrollStart = true } = {}) => {
+const _recoverStaleShop = async (driver, stallState, { shopAnchor = null, scrollStart = true } = {}) => {
     if (driver.isStopped && driver.isStopped()) return 'stopped'
+    const targetShop = shopAnchor || _getAnchors(driver).sellStallOpenButton
 
     const staleRestartMinutes = Number(P('sell.staleRestartMinutes')) || 0
     const maxStaleRestarts = Number(P('sell.maxStaleRestarts')) || 0
@@ -1964,7 +2494,7 @@ const _recoverStaleShop = async (driver, stallState, { shopAnchor = UI_ANCHORS.s
         await goDownLast(driver)
         if (driver.isStopped && driver.isStopped()) return 'stopped'
         await driver.sleep(0.5, { compensate: false })
-        await _tapAnchor(driver, shopAnchor)
+        await _tapAnchor(driver, targetShop)
         await driver.sleep(P('sell.openShopDelay'), { compensate: false })
         if (scrollStart) {
             await _scrollShopToStart(driver)
@@ -1977,7 +2507,7 @@ const _recoverStaleShop = async (driver, stallState, { shopAnchor = UI_ANCHORS.s
     if (softRefreshCycles > 0 && stallState.emptyCycles >= softRefreshCycles) {
         driver.setStep?.('Bán hàng: làm mới quầy')
         console.log(`[Bán hàng] Quầy không đổi sau ${stallState.emptyCycles} chu kỳ trống → đóng và mở lại quầy để đồng bộ...`)
-        const ok = await _reopenShop(driver, shopAnchor, scrollStart)
+        const ok = await _reopenShop(driver, targetShop, scrollStart)
         if (!ok) return 'stopped'
         stallState.emptyCycles = 0
         return 'refreshed'
@@ -2008,26 +2538,37 @@ const _getItemId = (items) => {
     return null
 }
 
-const _sell = async (driver, isAds = true, maxPrice = false) => {
+const _sell = async (driver, isAds = true, maxPriceOrOpts = false) => {
+    const anchors = _getAnchors(driver)
+    const opts = typeof maxPriceOrOpts === 'object' && maxPriceOrOpts !== null
+        ? maxPriceOrOpts
+        : { maxPrice: Boolean(maxPriceOrOpts), targetQty: 10, explicitMaxPrice: false }
+    const targetQty = Math.max(1, Math.min(10, Math.round(Number(opts.targetQty ?? 10) || 10)))
+    const qtyTaps = targetQty === 10 ? 10 : Math.max(0, targetQty - 1)
+
     await driver.sleep(0.2, { compensate: false })
-    for (let i = 0; i < 10; i++) {
-        await _tapAnchor(driver, UI_ANCHORS.sellQuantityPlusButton)
+    for (let i = 0; i < qtyTaps; i++) {
+        await _tapAnchor(driver, anchors.sellQuantityPlusButton)
         await driver.sleep(DelayTime, { compensate: false })
     }
     await driver.sleep(0.2, { compensate: false })
-    const shouldMaxPrice = Boolean(maxPrice || driver?.maxSellPrice)
+    const shouldMaxPrice = opts.explicitMaxPrice
+        ? Boolean(opts.maxPrice)
+        : Boolean(opts.maxPrice || driver?.maxSellPrice)
     if (shouldMaxPrice) {
         const holdMs = Math.max(200, Math.round(Number(P('sell.maxPriceHoldMs')) || 3000))
-        await _longPressAnchor(driver, UI_ANCHORS.sellPricePlusButton, holdMs)
+        await _longPressAnchor(driver, anchors.sellPricePlusButton, holdMs)
         await driver.sleep(0.2, { compensate: false })
     }
     if (!isAds) {
-        await _tapAnchor(driver, UI_ANCHORS.sellAdsCheckbox)
+        await _tapAnchor(driver, anchors.sellAdsCheckbox)
         await driver.sleep(0.2, { compensate: false })
-        await _tapAnchor(driver, UI_ANCHORS.sellConfirmButton)
+        await _tapAnchor(driver, anchors.sellConfirmButton)
         await driver.sleep(0.2, { compensate: false })
     } else {
-        await _tapAnchor(driver, UI_ANCHORS.sellConfirmButton)
+        await _tapAnchor(driver, anchors.sellConfirmButton)
         await driver.sleep(0.2, { compensate: false })
     }
 }
+
+module.exports._sell = _sell

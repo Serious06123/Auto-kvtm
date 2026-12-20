@@ -243,6 +243,12 @@ const RunningTable = (props) => {
                     <Tag color="blue">
                         Vòng {st.loopIndex || 0}/{totalFreq}
                     </Tag>
+                    {(st.tradeRole === 'supplier' || record.gameOptions?.deviceRole === 'supplier') && (
+                        <Tag color="magenta">Acc phụ cấp đồ</Tag>
+                    )}
+                    {(st.tradeRole === 'main' || record.gameOptions?.deviceRole === 'main') && (
+                        <Tag color="geekblue">Acc chính</Tag>
+                    )}
                     <Tag>{elapsed}</Tag>
                     {st.recoveryCount > 0 && <Tag color="volcano">Khôi phục: {st.recoveryCount}</Tag>}
                 </Space>

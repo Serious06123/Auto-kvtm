@@ -34,6 +34,14 @@ const {
 const { getStatsHandler, resetStatsHandler } = require('./api/stats')
 const { exportBackup, restoreBackup } = require('./api/backup')
 const { getFaqHandler, getFeedbackStatusHandler, submitFeedbackHandler } = require('./api/feedback')
+const {
+    getTradeStatus,
+    getUnknownIcons,
+    viewUnknownIcon,
+    postLabelUnknownIcon,
+    removeUnknownIcon,
+    triggerCollectWarehouseIcons,
+} = require('./api/trade')
 
 // health api
 router.get('/health', getHealth)
@@ -131,5 +139,13 @@ router.post('/updateApp', updateApp)
 
 // changelog api
 router.get('/changelog', getChangelog)
+
+// trade & order icon catalog api
+router.get('/trade/status', getTradeStatus)
+router.get('/trade/icons/unknown', getUnknownIcons)
+router.get('/trade/icons/unknown/:file/image', viewUnknownIcon)
+router.post('/trade/icons/label', postLabelUnknownIcon)
+router.delete('/trade/icons/unknown/:file', removeUnknownIcon)
+router.post('/trade/icons/collect', triggerCollectWarehouseIcons)
 
 module.exports = router

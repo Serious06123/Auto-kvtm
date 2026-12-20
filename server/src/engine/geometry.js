@@ -116,12 +116,15 @@ function createGeometry(displayWidth, displayHeight) {
 
     const landscapeW = Math.max(rawWidth, rawHeight)
     const landscapeH = Math.min(rawWidth, rawHeight)
+    const aspectRatio = landscapeW / Math.max(1, landscapeH)
+    const isSquare1to1 = landscapeW >= 400 && Math.abs(aspectRatio - 1) < 0.05
+    const squareScale = rawWidth / 1000
     const renderScale = Math.min(landscapeW / DESIGN_WIDTH, landscapeH / DESIGN_HEIGHT)
     const designWidth = Math.max(1, Math.round(landscapeW / renderScale))
     const designHeight = Math.max(1, Math.round(landscapeH / renderScale))
 
-    // Both 16:9, 20:9 and 4:3 operate safely on 2 full floors per screen; legacy 1:1 (designH=1280) shows 4 floors.
-    const operationalVisibleFloors = designHeight >= 1150 ? 4 : 2
+    // Both 16:9, 20:9 and 4:3 operate safely on 2 full floors per screen; legacy 1:1 (1000x1000) shows 4 floors.
+    const operationalVisibleFloors = isSquare1to1 || designHeight >= 1150 ? 4 : 2
 
     const shortEdge = Math.min(rawWidth, rawHeight)
     const launcherScale = shortEdge / PORTRAIT_REF_WIDTH
@@ -194,6 +197,8 @@ function createGeometry(displayWidth, displayHeight) {
         rawWidth,
         rawHeight,
         isPortrait,
+        isSquare1to1,
+        squareScale,
         renderScale,
         launcherScale,
         designWidth,
@@ -219,12 +224,81 @@ function formatAspectLabel(w, h) {
     return `${ratio.toFixed(2)}:1`
 }
 
+const LEGACY_1000_POT_X_PCT = [39.0, 46.5, 55.6, 61.6, 69.4, 76.6]
+const LEGACY_1000_ROW_Y_PCT = [94.8, 72.0, 50.1, 28.7]
+const LEGACY_1000_MACHINE_Y_PCT = [93.6, 67.3, 45.3, 23.3]
+const LEGACY_1000_MACHINE_INFO_Y_PCT = [86.0, 65.0, 43.0, 21.0]
+const LEGACY_1000_BUG_ROIS = [
+    { x: 335, y: 841, w: 104, h: 70 },
+    { x: 413, y: 839, w: 98, h: 80 },
+    { x: 494, y: 842, w: 97, h: 76 },
+    { x: 564, y: 838, w: 98, h: 76 },
+    { x: 640, y: 838, w: 94, h: 82 },
+    { x: 712, y: 834, w: 106, h: 82 },
+]
+
 function createFloorEngine(geometry, overrides = {}) {
     const cal = { ...DEFAULT_FLOOR_CALIBRATION, ...overrides }
     const step = Number(cal.floorStepDesignPx) || DEFAULT_FLOOR_CALIBRATION.floorStepDesignPx
 
+    function makeLegacyPctPoint(xPct, yPct) {
+        const px = clamp(Math.round((geometry.rawWidth * xPct) / 100), 0, geometry.rawWidth - 1)
+        const py = clamp(Math.round((geometry.rawHeight * yPct) / 100), 0, geometry.rawHeight - 1)
+        return {
+            x: px,
+            y: py,
+            xPct: (px / geometry.rawWidth) * 100,
+            yPct: (py / geometry.rawHeight) * 100,
+        }
+    }
+
     function resolveRow(rowIndex) {
         const idx = clamp(Math.round(Number(rowIndex) || 0), 0, 3)
+
+        // Native 1:1 (1000x1000) compatibility: preserve exact v4.0.1 coordinates with zero drift
+        if (geometry.isSquare1to1) {
+            const sc = geometry.squareScale || geometry.rawWidth / 1000
+            const potW = Math.round(64 * sc)
+            const potH = Math.round(54 * sc)
+            const yPct = LEGACY_1000_ROW_Y_PCT[idx]
+            const potCenters = LEGACY_1000_POT_X_PCT.map((xPct) => makeLegacyPctPoint(xPct, yPct))
+            const potRects = potCenters.map((c) =>
+                makeRect(
+                    clamp(c.x - Math.floor(potW / 2), 0, geometry.rawWidth - 1),
+                    clamp(c.y - Math.floor(potH / 2), 0, geometry.rawHeight - 1),
+                    clamp(c.x + Math.ceil(potW / 2), 1, geometry.rawWidth),
+                    clamp(c.y + Math.ceil(potH / 2), 1, geometry.rawHeight)
+                )
+            )
+            const machineCenter = makeLegacyPctPoint(26.3, LEGACY_1000_MACHINE_Y_PCT[idx])
+            const mHalf = Math.round(55 * sc)
+            const machineRect = makeRect(
+                clamp(machineCenter.x - mHalf, 0, geometry.rawWidth - 1),
+                clamp(machineCenter.y - mHalf, 0, geometry.rawHeight - 1),
+                clamp(machineCenter.x + mHalf, 1, geometry.rawWidth),
+                clamp(machineCenter.y + mHalf, 1, geometry.rawHeight)
+            )
+            const machineInfoCenter = makeLegacyPctPoint(16.0, LEGACY_1000_MACHINE_INFO_Y_PCT[idx])
+            const iHalf = Math.round(18 * sc)
+            const machineInfoRect = makeRect(
+                clamp(machineInfoCenter.x - iHalf, 0, geometry.rawWidth - 1),
+                clamp(machineInfoCenter.y - iHalf, 0, geometry.rawHeight - 1),
+                clamp(machineInfoCenter.x + iHalf, 1, geometry.rawWidth),
+                clamp(machineInfoCenter.y + iHalf, 1, geometry.rawHeight)
+            )
+            const openerPot = idx === 0 ? makeLegacyPctPoint(36.8, 91.3) : potCenters[0]
+            return {
+                rowIndex: idx,
+                potRects,
+                potCenters,
+                openerPot,
+                machineRect,
+                machineCenter,
+                machineInfoRect,
+                machineInfoCenter,
+            }
+        }
+
         const potY = cal.potFromBottomY + idx * step
         const machineY = cal.machineFromBottomY + idx * step
 
@@ -277,6 +351,7 @@ function createFloorEngine(geometry, overrides = {}) {
             rowIndex: idx,
             potRects,
             potCenters,
+            openerPot: potCenters[0],
             machineRect,
             machineCenter,
             machineInfoRect,
@@ -286,6 +361,28 @@ function createFloorEngine(geometry, overrides = {}) {
 
     function resolveBugROIsForRow(rowIndex, absoluteFloorIndex, bugStepDesignPx = null) {
         const idx = clamp(Math.round(Number(rowIndex) || 0), 0, 3)
+
+        if (geometry.isSquare1to1) {
+            const sc = geometry.squareScale || geometry.rawWidth / 1000
+            const rowStep1000 = Number(bugStepDesignPx) > 0 ? Number(bugStepDesignPx) : 220
+            return LEGACY_1000_BUG_ROIS.map((base, potIdx) => {
+                const rawY = base.y - idx * rowStep1000
+                const rx = clamp(Math.round(base.x * sc), 0, geometry.rawWidth - 1)
+                const ry = clamp(Math.round(rawY * sc), 0, geometry.rawHeight - 1)
+                const rw = clamp(Math.round(base.w * sc), 1, geometry.rawWidth - rx)
+                const rh = clamp(Math.round(base.h * sc), 1, geometry.rawHeight - ry)
+                return {
+                    x: rx,
+                    y: ry,
+                    w: rw,
+                    h: rh,
+                    potIndex: potIdx,
+                    rowIndex: idx,
+                    floorIndex: absoluteFloorIndex,
+                }
+            })
+        }
+
         const effectiveStep = Number(bugStepDesignPx) > 0 ? Number(bugStepDesignPx) : step
         const bugCenterFromBottomY = cal.potFromBottomY + cal.bugRoiAbovePotOffsetY + idx * effectiveStep
 

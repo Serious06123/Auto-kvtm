@@ -10,6 +10,7 @@ const groups = [
     { key: 'game', label: 'Mở game / Hệ thống' },
     { key: 'image', label: 'Nhận diện ảnh & Chạm' },
     { key: 'ocr', label: 'OCR / AI' },
+    { key: 'trade', label: 'Đơn hàng & Acc phụ' },
     { key: 'watchdog', label: 'Watchdog / Tự phục hồi' },
 ]
 
@@ -98,6 +99,14 @@ const params = [
     // ===== OCR =====
     { key: 'ocr.requestTimeout', group: 'ocr', label: 'Timeout gọi OCR', default: 20000, min: 2000, max: 120000, step: 1000, unit: 'ms' },
     { key: 'ocr.startupWaitLoops', group: 'ocr', label: 'Số lần chờ OCR server khởi động (mỗi lần ~1s)', default: 15, min: 1, max: 120, step: 1, unit: 'lần' },
+
+    // ===== Đơn hàng & Acc phụ =====
+    { key: 'trade.waitTimeoutSec', group: 'trade', label: 'Timeout chờ Acc phụ cấp đồ', default: 90, min: 20, max: 300, step: 5, unit: 's' },
+    { key: 'trade.iconMatchThreshold', group: 'trade', label: 'Ngưỡng khớp icon vật phẩm', default: 0.78, min: 0.5, max: 0.95, step: 0.01, unit: 'tỉ lệ' },
+    { key: 'trade.iconMargin', group: 'trade', label: 'Chênh lệch tối thiểu Top 1 - Top 2', default: 0.06, min: 0.01, max: 0.3, step: 0.01, unit: 'tỉ lệ' },
+    { key: 'trade.supplierLoopPollMs', group: 'trade', label: 'Chu kỳ chờ đơn của Acc phụ', default: 1000, min: 300, max: 5000, step: 100, unit: 'ms' },
+    { key: 'trade.supplierMaxStallPages', group: 'trade', label: 'Số trang quầy hàng Acc phụ kiểm tra', default: 3, min: 1, max: 8, step: 1, unit: 'trang' },
+    { key: 'trade.buyRetryPerSlot', group: 'trade', label: 'Số lần bấm mua lại mỗi ô', default: 2, min: 1, max: 5, step: 1, unit: 'lần' },
 
     // ===== Watchdog / Tự phục hồi =====
     { key: 'watchdog.enabled', group: 'watchdog', label: 'Bật Watchdog tự khôi phục', type: 'boolean', default: true, description: 'Tự động kết nối lại Appium và mở lại game khi mất session hoặc gặp lỗi liên tiếp.' },

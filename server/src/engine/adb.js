@@ -121,6 +121,41 @@ class ADBHelper {
         fs.writeFileSync(outputPath, stdout)
     }
 
+    static screencapBuffer = async (deviceId) => {
+        assertValidDeviceId(deviceId)
+        return await runExecFileAsync(
+            adbBin,
+            ['-s', deviceId, 'exec-out', 'screencap', '-p'],
+            { encoding: 'buffer', maxBuffer: 25 * 1024 * 1024 }
+        )
+    }
+
+    static tap = async (deviceId, x, y) => {
+        assertValidDeviceId(deviceId)
+        const ix = Math.max(0, Math.round(Number(x) || 0))
+        const iy = Math.max(0, Math.round(Number(y) || 0))
+        await runExecFileAsync(adbBin, ['-s', deviceId, 'shell', 'input', 'tap', String(ix), String(iy)])
+    }
+
+    static swipe = async (deviceId, x1, y1, x2, y2, durationMs = 300) => {
+        assertValidDeviceId(deviceId)
+        const args = [
+            '-s', deviceId, 'shell', 'input', 'swipe',
+            String(Math.max(0, Math.round(Number(x1) || 0))),
+            String(Math.max(0, Math.round(Number(y1) || 0))),
+            String(Math.max(0, Math.round(Number(x2) || 0))),
+            String(Math.max(0, Math.round(Number(y2) || 0))),
+            String(Math.max(50, Math.round(Number(durationMs) || 300))),
+        ]
+        await runExecFileAsync(adbBin, args)
+    }
+
+    static pressKey = async (deviceId, keyCode = 4) => {
+        assertValidDeviceId(deviceId)
+        const code = Math.max(0, Math.round(Number(keyCode) || 4))
+        await runExecFileAsync(adbBin, ['-s', deviceId, 'shell', 'input', 'keyevent', String(code)])
+    }
+
     static screenRecord = (deviceId, outputHandler = null) => {
         assertValidDeviceId(deviceId)
         const streamProcess = runSpawnArgs(adbBin, ['-s', deviceId, 'exec-out', 'screenrecord', '--output-format=h264', '-'])

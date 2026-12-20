@@ -21,6 +21,22 @@ const KEY_THRESHOLD_CAPS = {
     game1: 0.80,
     game: 0.80,
     'xuong-day': 0.76,
+    'ghc-tich-xanh': 0.75,
+    'ghc-don-thuong': 0.75,
+    'ghc-giao-hang': 0.75,
+    'ghc-ban': 0.75,
+    'ghc-dang-cho': 0.75,
+}
+
+const ITEM_DIR_ABS = path.resolve(__dirname, '../games/sky-garden/item')
+const ITEM_1000_DIR_ABS = path.resolve(__dirname, '../games/sky-garden/item_1000')
+
+function resolveLegacy1000TemplatePath(itemFilePath) {
+    if (!itemFilePath) return null
+    const resolved = path.resolve(itemFilePath)
+    if (path.dirname(resolved) !== ITEM_DIR_ABS) return null
+    const legacyPath = path.join(ITEM_1000_DIR_ABS, path.basename(resolved))
+    return fs.existsSync(legacyPath) ? legacyPath : null
 }
 
 function getTemplateBaseKey(itemFilePath) {
@@ -208,13 +224,19 @@ const getCachedBugTemplate = async (templatePath, normalizedBug, scale = 1.0) =>
 const invalidateTemplateCache = (filePath = null) => {
     if (filePath) {
         const resolved = path.resolve(filePath)
-        const t = rawTemplateCache.get(resolved)
-        if (t) {
-            t.mat && t.mat.delete()
-            rawTemplateCache.delete(resolved)
+        const targets = [resolved]
+        if (path.dirname(resolved) === ITEM_DIR_ABS) {
+            targets.push(path.join(ITEM_1000_DIR_ABS, path.basename(resolved)))
         }
-        evictScaledForPath(resolved)
-        evictBugForPath(resolved)
+        for (const targetPath of targets) {
+            const t = rawTemplateCache.get(targetPath)
+            if (t) {
+                t.mat && t.mat.delete()
+                rawTemplateCache.delete(targetPath)
+            }
+            evictScaledForPath(targetPath)
+            evictBugForPath(targetPath)
+        }
         return
     }
     for (const entry of rawTemplateCache.values()) {
@@ -283,7 +305,7 @@ function resolveSearchRect(geometry, findPosition) {
             h: geometry.rawHeight,
         }
     }
-    const anchor = getRoiAnchor(findPosition)
+    const anchor = getRoiAnchor(findPosition, geometry)
     if (!anchor) {
         return {
             x: 0,
@@ -450,12 +472,44 @@ function matchSingleScale(srcBgr, templMat, tplLuma, thresholdVal, offsetX, offs
     }
 }
 
+function buildLegacy1000Scales(geometry) {
+    const base = Math.max(0.15, Math.min(4.0, geometry.squareScale || geometry.rawWidth / 1000))
+    const seen = new Set()
+    const out = []
+    for (const v of [base, base * 0.94, base * 1.06]) {
+        const m = Math.round(v * 1000)
+        if (m >= 150 && m <= 4000 && !seen.has(m)) {
+            seen.add(m)
+            out.push(m / 1000)
+        }
+    }
+    return out.length > 0 ? out : [base]
+}
+
 async function runMultiScaleSearch(fullJimp, itemFilePath, findPosition, thresholdVal) {
     const imgW = fullJimp.bitmap.width
     const imgH = fullJimp.bitmap.height
     const geometry = createGeometry(imgW, imgH)
     const baseKey = getTemplateBaseKey(itemFilePath)
-    const scales = buildScalesForKey(baseKey, geometry)
+    const legacy1000Path = geometry.isSquare1to1 ? resolveLegacy1000TemplatePath(itemFilePath) : null
+
+    // Build ordered (templatePath, scales, sourceLabel) attempts:
+    // - On 1:1 (1000x1000): use exact native v4.0.1 template from item_1000/ at 1.0x (zero resize blur).
+    //   For Launcher keys (game1/dang-nhap/game), try both new Launcher (item/) and legacy 1000x1000 (item_1000/).
+    const attempts = []
+    if (geometry.isSquare1to1 && legacy1000Path) {
+        if (LAUNCHER_KEYS.has(baseKey)) {
+            attempts.push({ path: itemFilePath, scales: buildScalesForKey(baseKey, geometry), source: 'item' })
+            attempts.push({ path: legacy1000Path, scales: buildLegacy1000Scales(geometry), source: 'item_1000' })
+        } else {
+            attempts.push({ path: legacy1000Path, scales: buildLegacy1000Scales(geometry), source: 'item_1000' })
+            if (SYSTEM_MULTI_SCALE_KEYS.has(baseKey)) {
+                attempts.push({ path: itemFilePath, scales: [1.0, geometry.renderScale], source: 'item' })
+            }
+        }
+    } else {
+        attempts.push({ path: itemFilePath, scales: buildScalesForKey(baseKey, geometry), source: 'item' })
+    }
 
     const searchInRect = async (rect) => {
         const cropImg =
@@ -467,37 +521,43 @@ async function runMultiScaleSearch(fullJimp, itemFilePath, findPosition, thresho
         try {
             srcBgr = jimpToBgrMat(cropImg)
             let bestOverallScore = 0
-            let bestScale = scales[0] || 1.0
+            let bestScale = attempts[0].scales[0] || 1.0
+            let bestSource = attempts[0].source
 
-            for (const sc of scales) {
-                const { mat: templMat, luma: tplLuma, scale: actualScale } = await getCachedScaledTemplate(itemFilePath, sc)
-                const { bestScore, matches } = matchSingleScale(
-                    srcBgr,
-                    templMat,
-                    tplLuma,
-                    thresholdVal,
-                    rect.x,
-                    rect.y,
-                    imgW,
-                    imgH,
-                    actualScale
-                )
-                if (bestScore > bestOverallScore) {
-                    bestOverallScore = bestScore
-                    bestScale = actualScale
-                }
-                if (matches.length > 0) {
-                    return {
-                        bestScore: matches[matches.length - 1].score,
-                        usedScale: actualScale,
-                        matches,
-                        geometry,
+            for (const attempt of attempts) {
+                for (const sc of attempt.scales) {
+                    const { mat: templMat, luma: tplLuma, scale: actualScale } = await getCachedScaledTemplate(attempt.path, sc)
+                    const { bestScore, matches } = matchSingleScale(
+                        srcBgr,
+                        templMat,
+                        tplLuma,
+                        thresholdVal,
+                        rect.x,
+                        rect.y,
+                        imgW,
+                        imgH,
+                        actualScale
+                    )
+                    if (bestScore > bestOverallScore) {
+                        bestOverallScore = bestScore
+                        bestScale = actualScale
+                        bestSource = attempt.source
+                    }
+                    if (matches.length > 0) {
+                        return {
+                            bestScore: matches[matches.length - 1].score,
+                            usedScale: actualScale,
+                            templateSource: attempt.source,
+                            matches,
+                            geometry,
+                        }
                     }
                 }
             }
             return {
                 bestScore: bestOverallScore,
                 usedScale: bestScale,
+                templateSource: bestSource,
                 matches: [],
                 geometry,
             }
@@ -596,9 +656,13 @@ async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
             if (type === 'buom') normalizedBug = 'buom-hong'
             if (type === 'chuonchuon') normalizedBug = 'chuon-chuon'
 
-            const templatePath = path.resolve(__dirname, `../games/sky-garden/item/${normalizedBug}-head.png`)
-            if (fs.existsSync(templatePath)) {
-                const cachedTpl = await getCachedBugTemplate(templatePath, normalizedBug, geometry.renderScale)
+            const baseTemplatePath = path.resolve(__dirname, `../games/sky-garden/item/${normalizedBug}-head.png`)
+            const legacyBugPath = geometry.isSquare1to1 ? resolveLegacy1000TemplatePath(baseTemplatePath) : null
+            if (legacyBugPath) {
+                const cachedTpl = await getCachedBugTemplate(legacyBugPath, normalizedBug, geometry.squareScale || 1.0)
+                templates.push(cachedTpl)
+            } else if (fs.existsSync(baseTemplatePath)) {
+                const cachedTpl = await getCachedBugTemplate(baseTemplatePath, normalizedBug, geometry.renderScale)
                 templates.push(cachedTpl)
             }
         }
@@ -644,15 +708,17 @@ async function detectBugInROIs(data1, data2, rois, bugType, floorIndex = 0) {
                                     matchedBugName = tpl.name
                                 }
                                 if (Number.isFinite(val) && val >= matchThreshold) {
-                                    let hitPatch = null
                                     let hsvOk = true
-                                    try {
-                                        if (minMax.maxLoc && minMax.maxLoc.x + tmpl.cols <= crop.cols && minMax.maxLoc.y + tmpl.rows <= crop.rows) {
-                                            hitPatch = crop.roi(new cv.Rect(minMax.maxLoc.x, minMax.maxLoc.y, tmpl.cols, tmpl.rows))
-                                            hsvOk = circularHsvDiff(hitPatch, tpl.hsvMean) <= 26.0
+                                    if (!geometry.isSquare1to1) {
+                                        let hitPatch = null
+                                        try {
+                                            if (minMax.maxLoc && minMax.maxLoc.x + tmpl.cols <= crop.cols && minMax.maxLoc.y + tmpl.rows <= crop.rows) {
+                                                hitPatch = crop.roi(new cv.Rect(minMax.maxLoc.x, minMax.maxLoc.y, tmpl.cols, tmpl.rows))
+                                                hsvOk = circularHsvDiff(hitPatch, tpl.hsvMean) <= 26.0
+                                            }
+                                        } finally {
+                                            hitPatch && hitPatch.delete()
                                         }
-                                    } finally {
-                                        hitPatch && hitPatch.delete()
                                     }
                                     if (hsvOk) {
                                         foundBug = true
@@ -744,6 +810,8 @@ async function testMatchCoordinates(screenBuffer, itemFilePath, findPosition = n
             threshold: thresholdVal,
             usedScale: Math.round(outcome.usedScale * 1000) / 1000,
             renderScale: Math.round(g.renderScale * 1000) / 1000,
+            mode: g.isSquare1to1 ? '1000x1000 (1:1)' : 'Gate 0 Multi-Res',
+            templateSource: outcome.templateSource || 'item',
             resolution: `${g.rawWidth}x${g.rawHeight}`,
             designSize: `${g.designWidth}x${g.designHeight}`,
             matches: outcome.matches.map((m) => ({

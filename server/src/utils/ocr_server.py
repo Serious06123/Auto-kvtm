@@ -75,28 +75,36 @@ def run_ocr():
             ch = max(1, min(h - cy, int(round(float(crop_rect['h'])))))
             cropped = img[cy:cy + ch, cx:cx + cw]
         else:
-            # Fallback tự tính theo Gate 0 FIXED_CENTER readkho (dx=-622..-324, dy=-119..-87)
-            landscape_w = max(w, h)
-            landscape_h = min(w, h)
-            render_scale = min(landscape_w / 1280.0, landscape_h / 600.0)
-            design_w = max(1, int(round(landscape_w / render_scale)))
-            design_h = max(1, int(round(landscape_h / render_scale)))
-            d_left = max(0, int(round(design_w / 2.0 - 622)))
-            d_top = max(0, int(round(design_h / 2.0 - 119)))
-            d_w = 298
-            d_h = 32
-            sx = max(0, min(landscape_w - 1, int(round(d_left * render_scale))))
-            sy = max(0, min(landscape_h - 1, int(round(d_top * render_scale))))
-            sw = max(1, min(landscape_w - sx, int(round(d_w * render_scale))))
-            sh = max(1, min(landscape_h - sy, int(round(d_h * render_scale))))
-            if w >= h:
-                cropped = img[sy:sy + sh, sx:sx + sw]
+            # Fallback: hỗ trợ cả 1:1 (1000x1000 cũ) lẫn Gate 0 đa độ phân giải
+            aspect = max(w, h) / float(max(1, min(w, h)))
+            if abs(aspect - 1.0) < 0.05:
+                img_1000 = cv2.resize(img, (1000, 1000)) if (w != 1000 or h != 1000) else img
+                cropped = img_1000[405:430, 17:242]
             else:
-                cropped = img[sx:sx + sw, sy:sy + sh]
+                # Fallback tự tính theo Gate 0 FIXED_CENTER readkho (dx=-622..-324, dy=-119..-87)
+                landscape_w = max(w, h)
+                landscape_h = min(w, h)
+                render_scale = min(landscape_w / 1280.0, landscape_h / 600.0)
+                design_w = max(1, int(round(landscape_w / render_scale)))
+                design_h = max(1, int(round(landscape_h / render_scale)))
+                d_left = max(0, int(round(design_w / 2.0 - 622)))
+                d_top = max(0, int(round(design_h / 2.0 - 119)))
+                d_w = 298
+                d_h = 32
+                sx = max(0, min(landscape_w - 1, int(round(d_left * render_scale))))
+                sy = max(0, min(landscape_h - 1, int(round(d_top * render_scale))))
+                sw = max(1, min(landscape_w - sx, int(round(d_w * render_scale))))
+                sh = max(1, min(landscape_h - sy, int(round(d_h * render_scale))))
+                if w >= h:
+                    cropped = img[sy:sy + sh, sx:sx + sw]
+                else:
+                    cropped = img[sx:sx + sw, sy:sy + sh]
 
         # Phóng đại 2x nếu dải chữ số nhỏ (VD màn hình 800x600 / 1024x768) giúp EasyOCR đọc nét hơn
-        if cropped.shape[0] < 42:
-            cropped = cv2.resize(cropped, (cropped.shape[1] * 2, cropped.shape[0] * 2), interpolation=cv2.INTER_CUBIC)
+        upscale_min_h = int(data.get('upscale_min_h', 42)) if isinstance(data, dict) else 42
+        if cropped.shape[0] < upscale_min_h:
+            scale_f = max(2, int(np.ceil(float(upscale_min_h) / max(1, cropped.shape[0]))))
+            cropped = cv2.resize(cropped, (cropped.shape[1] * scale_f, cropped.shape[0] * scale_f), interpolation=cv2.INTER_CUBIC)
 
         # LƯU ẢNH CẮT GỌN (Dùng để đối chiếu OCR)
         try:
@@ -115,9 +123,10 @@ def run_ocr():
             pass # Không để việc lưu ảnh lỗi làm sập cả quá trình OCR
             
         gray = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
+        allowlist = str(data.get('allowlist', '0123456789/')) if isinstance(data, dict) else '0123456789/'
         
         # Đọc chữ bằng AI
-        results = reader.readtext(gray, allowlist='0123456789/', width_ths=0.1)
+        results = reader.readtext(gray, allowlist=allowlist, width_ths=0.1)
         results.sort(key=lambda x: x[0][0][0])
         
         text_parts = [text for (bbox, text, prob) in results]
@@ -129,6 +138,58 @@ def run_ocr():
         })
     except Exception as e:
         print("Lỗi OCR Server:")
+        traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+@app.route('/ocr_batch', methods=['POST'])
+def run_ocr_batch():
+    try:
+        data = request.get_json()
+        if not isinstance(data, dict) or 'image_base64' not in data:
+            return jsonify({"error": "Thiếu image_base64"}), 400
+        crops = data.get('crops')
+        if not isinstance(crops, list):
+            return jsonify({"error": "crops phải là danh sách"}), 400
+
+        img_data = base64.b64decode(data['image_base64'])
+        np_arr = np.frombuffer(img_data, np.uint8)
+        img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+        if img is None:
+            return jsonify({"error": "Không giải mã được ảnh"}), 400
+
+        h, w = img.shape[:2]
+        default_allowlist = str(data.get('allowlist', '0123456789/'))
+        upscale_min_h = int(data.get('upscale_min_h', 48))
+        out = {}
+
+        for item in crops:
+            if not isinstance(item, dict) or 'id' not in item:
+                continue
+            cid = str(item['id'])
+            try:
+                cx = max(0, min(w - 1, int(round(float(item['x'])))))
+                cy = max(0, min(h - 1, int(round(float(item['y'])))))
+                cw = max(1, min(w - cx, int(round(float(item['w'])))))
+                ch = max(1, min(h - cy, int(round(float(item['h'])))))
+                cropped = img[cy:cy + ch, cx:cx + cw]
+                if cropped.size == 0:
+                    out[cid] = ""
+                    continue
+                if cropped.shape[0] < upscale_min_h:
+                    scale_f = max(2, int(np.ceil(float(upscale_min_h) / max(1, cropped.shape[0]))))
+                    cropped = cv2.resize(cropped, (cropped.shape[1] * scale_f, cropped.shape[0] * scale_f), interpolation=cv2.INTER_CUBIC)
+                # Nhấn mạnh chữ số màu đỏ/xanh lá sáng viền đen trên bảng gỗ/thùng hàng bằng grayscale có tương phản tốt
+                gray = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
+                allowlist = str(item.get('allowlist', default_allowlist))
+                results = reader.readtext(gray, allowlist=allowlist, width_ths=0.1)
+                results.sort(key=lambda x: x[0][0][0])
+                out[cid] = " ".join(text for (bbox, text, prob) in results).strip()
+            except Exception:
+                out[cid] = ""
+
+        return jsonify({"success": True, "results": out})
+    except Exception as e:
+        print("Lỗi OCR Batch Server:")
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 

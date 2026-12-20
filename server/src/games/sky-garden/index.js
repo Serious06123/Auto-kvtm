@@ -128,12 +128,32 @@ module.exports = async (data, driver) => {
     // 1. Khởi động/mở game về màn hình chính
     await openGame(driver, gameOptions, index, loopIndex)
 
+    // Chế độ Acc phụ chuyên trực tầng trệt cấp đồ
+    if (gameOptions.deviceRole === 'supplier') {
+        await core.runSupplierDutyLoop(driver, gameOptions)
+        return
+    }
+
     let groundFloorPrepared = false;
 
     // 2. Giao hàng cú (Owl Delivery)
     const runGiaoHang = gameOptions.giaoHangCu && (loopIndex % (gameOptions.giaoHangCuFrequency || 1) === 0);
     if (runGiaoHang) {
         await core.giaoHangCu(driver, gameOptions, loopIndex, groundFloorPrepared)
+        groundFloorPrepared = true;
+    }
+
+    // 2b. Xe bò (Truck)
+    const runXeBo = gameOptions.xeBo && (loopIndex % (gameOptions.xeBoFrequency || 1) === 0);
+    if (runXeBo) {
+        await core.xeBo(driver, gameOptions, loopIndex, groundFloorPrepared)
+        groundFloorPrepared = true;
+    }
+
+    // 2c. Khinh khí cầu (Airship)
+    const runKkc = gameOptions.khinhKhiCau && (loopIndex % (gameOptions.khinhKhiCauFrequency || 1) === 0);
+    if (runKkc) {
+        await core.khinhKhiCau(driver, gameOptions, loopIndex, groundFloorPrepared)
         groundFloorPrepared = true;
     }
 

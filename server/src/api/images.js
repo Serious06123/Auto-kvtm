@@ -10,6 +10,7 @@ const { readJsonSafe, writeJsonAtomic } = require('../services/data')
 
 const getConstFilePath = () => path.resolve(__dirname, '../games/sky-garden/const.js')
 const getItemFolderPath = () => path.resolve(__dirname, '../games/sky-garden/item')
+const getItem1000FolderPath = () => path.resolve(__dirname, '../games/sky-garden/item_1000')
 
 const storage = multer.diskStorage({
     destination: function (req, file, cb) {
@@ -38,6 +39,14 @@ const isSafeFileBase = (name) => typeof name === 'string' && /^[a-zA-Z0-9._-]+$/
 const resolveItemPng = (name) => {
     if (!isSafeFileBase(name)) return null
     const folder = getItemFolderPath()
+    const resolved = path.resolve(folder, `${name}.png`)
+    if (!resolved.startsWith(folder + path.sep)) return null
+    return resolved
+}
+
+const resolveItem1000Png = (name) => {
+    if (!isSafeFileBase(name)) return null
+    const folder = getItem1000FolderPath()
     const resolved = path.resolve(folder, `${name}.png`)
     if (!resolved.startsWith(folder + path.sep)) return null
     return resolved
@@ -128,6 +137,10 @@ function deleteImage(req, res) {
                 fs.unlinkSync(imagePath)
                 invalidateTemplateCache(imagePath)
             }
+            const legacyPath = resolveItem1000Png(value)
+            if (legacyPath && fs.existsSync(legacyPath)) {
+                fs.unlinkSync(legacyPath)
+            }
         }
 
         return res.json({ message: 'Deleted successfully' })
@@ -205,6 +218,8 @@ function updateImage(req, res) {
 
             const oldImagePath = resolveItemPng(oldValue)
             const newImagePath = resolveItemPng(newValue)
+            const oldLegacyPath = resolveItem1000Png(oldValue)
+            const newLegacyPath = resolveItem1000Png(newValue)
 
             if (req.file) {
                 Jimp.read(req.file.path)
@@ -214,6 +229,9 @@ function updateImage(req, res) {
                             if (oldValue !== newValue && fs.existsSync(oldImagePath)) {
                                 fs.unlinkSync(oldImagePath)
                             }
+                            // Remove stale legacy 1000x1000 copy so newly uploaded template is used everywhere
+                            if (oldLegacyPath && fs.existsSync(oldLegacyPath)) fs.unlinkSync(oldLegacyPath)
+                            if (newLegacyPath && fs.existsSync(newLegacyPath)) fs.unlinkSync(newLegacyPath)
                             invalidateTemplateCache(oldImagePath)
                             invalidateTemplateCache(newImagePath)
                             return res.json({ message: 'Updated and uploaded successfully' })
@@ -226,6 +244,9 @@ function updateImage(req, res) {
             } else {
                 if (oldValue !== newValue && fs.existsSync(oldImagePath)) {
                     fs.renameSync(oldImagePath, newImagePath)
+                    if (oldLegacyPath && fs.existsSync(oldLegacyPath)) {
+                        fs.renameSync(oldLegacyPath, newLegacyPath)
+                    }
                     invalidateTemplateCache(oldImagePath)
                     invalidateTemplateCache(newImagePath)
                 }
@@ -319,6 +340,27 @@ async function cropSaveImage(req, res) {
             }
         } else {
             await image.writeAsync(finalPath)
+        }
+        // Đồng bộ bộ ảnh mẫu 1000x1000 (item_1000/):
+        // - Nếu cắt trên màn 1:1 (1000x1000): lưu bản chuẩn 1000x1000 vào item_1000/ để nhận diện sắc nét 1:1 không bị resize 2 lần.
+        // - Nếu cắt trên màn khác (16:9 / 4:3 / 20:9): xóa bản cũ trong item_1000/ để chế độ 1000x1000 dùng bản mới nhất từ item/.
+        const legacyPath = resolveItem1000Png(value)
+        if (legacyPath) {
+            if (geometry.isSquare1to1) {
+                const legacyDir = getItem1000FolderPath()
+                if (!fs.existsSync(legacyDir)) fs.mkdirSync(legacyDir, { recursive: true })
+                const sqNorm = geometry.squareScale > 0 ? 1 / geometry.squareScale : 1
+                const legW = Math.max(4, Math.round(rawW * sqNorm))
+                const legH = Math.max(4, Math.round(rawH * sqNorm))
+                if (Math.abs(legW - rawW) >= 1 || Math.abs(legH - rawH) >= 1) {
+                    const legacyScaled = image.clone().resize(legW, legH)
+                    await legacyScaled.writeAsync(legacyPath)
+                } else {
+                    await image.writeAsync(legacyPath)
+                }
+            } else if (fs.existsSync(legacyPath)) {
+                fs.unlinkSync(legacyPath)
+            }
         }
         invalidateTemplateCache(finalPath)
 
