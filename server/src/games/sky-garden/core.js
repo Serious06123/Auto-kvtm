@@ -2179,11 +2179,97 @@ const _tapFinalDeliverIfGreen = async (driver, deliverAnchor, sourceLabel) => {
     return false
 }
 
+/**
+ * Detect the green "Gem Skip Cooldown" button inside the Truck/Airship cooldown modal
+ * by locating the pink diamond gem cluster sitting inside a green button box.
+ * Returns the exact button center around the gem icon (never shifted by green modal headers).
+ */
+const findGemSkipButton = async (screenshotBuf, geometry = null) => {
+    if (!screenshotBuf) return null
+    const img = Buffer.isBuffer(screenshotBuf) ? await Jimp.read(screenshotBuf) : screenshotBuf
+    const w = img.bitmap.width
+    const h = img.bitmap.height
+    const data = img.bitmap.data
+    const g = geometry || createGeometry(w, h)
+    const scale = g.isSquare1to1 ? g.squareScale : (g.renderScale || 1)
+
+    const isGemPx = (r, gv, b) => r >= 185 && gv <= 105 && b >= 175 && r - gv >= 85 && b - gv >= 75
+    const isBtnGreen = (r, gv, b) => gv >= 165 && r < 115 && b < 55 && gv - r >= 90
+
+    // Cooldown modal gem button lives in the middle/right half (y: 22%..62%, x: 52%..92%)
+    const x0 = Math.round(w * 0.52)
+    const x1 = Math.round(w * 0.92)
+    const y0 = Math.round(h * 0.22)
+    const y1 = Math.round(h * 0.62)
+
+    let sumX = 0
+    let sumY = 0
+    let gemCount = 0
+    let minGX = w
+    let maxGX = -1
+    let minGY = h
+    let maxGY = -1
+
+    for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+            const i = (y * w + x) * 4
+            if (isGemPx(data[i], data[i + 1], data[i + 2])) {
+                // Must sit on or right next to a bright-green button pixel (rejects top-left HUD gem or random pink)
+                let nearGreen = false
+                const pad = Math.max(8, Math.round(14 * scale))
+                for (let oy = -pad; oy <= pad && !nearGreen; oy += 4) {
+                    const ny = y + oy
+                    if (ny < 0 || ny >= h) continue
+                    for (let ox = -pad; ox <= pad; ox += 4) {
+                        const nx = x + ox
+                        if (nx < 0 || nx >= w) continue
+                        const ni = (ny * w + nx) * 4
+                        if (isBtnGreen(data[ni], data[ni + 1], data[ni + 2])) {
+                            nearGreen = true
+                            break
+                        }
+                    }
+                }
+                if (!nearGreen) continue
+                sumX += x
+                sumY += y
+                gemCount++
+                if (x < minGX) minGX = x
+                if (x > maxGX) maxGX = x
+                if (y < minGY) minGY = y
+                if (y > maxGY) maxGY = y
+            }
+        }
+    }
+
+    const minGemPx = Math.max(30, Math.round(60 * scale * scale))
+    if (gemCount < minGemPx) return null
+    const cx = Math.round(sumX / gemCount)
+    const cy = Math.round(sumY / gemCount)
+    // Shift slightly right to hit the horizontal center of the [gem | cost] button
+    return {
+        x: Math.min(w - 1, cx + Math.round(16 * scale)),
+        y: cy,
+        gemX: cx,
+        gemY: cy,
+        gemCount,
+        bbox: { x: minGX, y: minGY, w: maxGX - minGX + 1, h: maxGY - minGY + 1 },
+    }
+}
+
 const _handleOrderGemCooldownIfEnabled = async (driver, gameOptions, sourceLabel) => {
     if (!gameOptions.useGemSkipCooldown) return false
-    // Safe guard: never click unknown coords to spend KC without verified gem-skip template/anchor
-    driver.appendLog?.(`[${sourceLabel}] Đã bật dùng KC xóa hồi chiêu nhưng chưa cấu hình ảnh/nút KC an toàn -> bỏ qua, không trừ KC.`)
-    return false
+    const g = _getGeometry(driver)
+    const buf = await _captureScreenshotBuffer(driver)
+    const gemBtn = await findGemSkipButton(buf, g)
+    if (!gemBtn) {
+        driver.appendLog?.(`[${sourceLabel}] Không thấy nút KC bỏ qua hồi chiêu.`)
+        return false
+    }
+    driver.appendLog?.(`[${sourceLabel}] Đang bấm nút KC bỏ qua hồi chiêu tại (${gemBtn.x}, ${gemBtn.y}).`)
+    await _tapPx(driver, gemBtn.x, gemBtn.y)
+    await driver.sleep(0.8, { compensate: false })
+    return true
 }
 
 const fulfillShortageViaSupplier = async (driver, gameOptions = {}, analysis = {}, source = 'order') => {
@@ -2510,8 +2596,8 @@ const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
         friendTab: gameOptions.friendTab || 'friends',
         friendSlot: Number(gameOptions.friendSlot) || 1,
     })
-    driver.setStep?.('[Acc phụ] Đang trực tầng trệt chờ cấp đồ...')
-    driver.appendLog?.(`[Acc phụ] Đã sẵn sàng trực cấp đồ (deviceId=${supId}, isAds=false, maxPrice=false).`)
+    driver.setStep?.('[Acc cung cấp] Đang trực tầng trệt chờ cấp đồ...')
+    driver.appendLog?.(`[Acc cung cấp] Đã sẵn sàng trực cấp đồ (deviceId=${supId}, isAds=false, maxPrice=false).`)
 
     try {
         while (!(driver.isStopped && driver.isStopped())) {
@@ -2519,7 +2605,7 @@ const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
             const req = await tradeCoordinator.waitNextRequest(supId, pollMs, () => Boolean(driver.isStopped && driver.isStopped()))
             if (!req) continue
 
-            driver.setStep?.(`[Acc phụ] Đang chuẩn bị đồ cho ${req.mainId} (${req.source})...`)
+            driver.setStep?.(`[Acc cung cấp] Đang chuẩn bị đồ cho ${req.mainId} (${req.source})...`)
             const listedSlots = []
             const outOfStock = []
             let stallFull = false
@@ -2603,7 +2689,7 @@ const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
                         itemKey: item.itemKey,
                         qty,
                     })
-                    driver.appendLog?.(`[Acc phụ] Đã treo ${item.itemKey} x${qty} tại trang ${slot.pageIndex + 1} ô #${slot.slotIndex + 1} (tắt QC)`)
+                    driver.appendLog?.(`[Acc cung cấp] Đã treo ${item.itemKey} x${qty} tại trang ${slot.pageIndex + 1} ô #${slot.slotIndex + 1} (tắt QC)`)
                 }
                 if (stallFull) break
             }
@@ -2611,11 +2697,11 @@ const runSupplierDutyLoop = async (driver, gameOptions = {}) => {
             await backToGame(driver)
             const report = tradeCoordinator.reportSupplierReady(req.id, { listedSlots, outOfStock, stallFull })
             if (report && report.state === TradeState.READY) {
-                driver.setStep?.(`[Acc phụ] Đã treo ${listedSlots.length} ô, chờ ${req.mainId} mua...`)
+                driver.setStep?.(`[Acc cung cấp] Đã treo ${listedSlots.length} ô, chờ ${req.mainId} mua...`)
                 await tradeCoordinator.waitMainDone(req.id, timeoutMs, () => Boolean(driver.isStopped && driver.isStopped()))
-                driver.appendLog?.(`[Acc phụ] Hoàn tất giao dịch ${req.id}.`)
+                driver.appendLog?.(`[Acc cung cấp] Hoàn tất giao dịch ${req.id}.`)
             }
-            driver.setStep?.('[Acc phụ] Đang trực tầng trệt chờ cấp đồ...')
+            driver.setStep?.('[Acc cung cấp] Đang trực tầng trệt chờ cấp đồ...')
         }
     } finally {
         tradeCoordinator.unregisterDevice(supId)
@@ -2852,3 +2938,4 @@ module.exports._sell = _sell
 module.exports.findFloatingOverlayLeft = findFloatingOverlayLeft
 module.exports.parkFloatingOverlay = parkFloatingOverlay
 module.exports.findGreenPackConfirmButton = findGreenPackConfirmButton
+module.exports.findGemSkipButton = findGemSkipButton

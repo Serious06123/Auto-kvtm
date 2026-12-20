@@ -291,6 +291,20 @@ async function runTests() {
         })
     }
 
+    // T7: Gem skip button detector hits cooldown modal diamond button & returns null on regular modals
+    await check('T7 findGemSkipButton locates green gem-skip button and blocks false positives', async () => {
+        const modalPath = 'C:/Users/admin/.gemini/antigravity/brain/36622a93-9a2e-4bf1-a735-c4065c911ccc/.user_uploaded/media_1797773846676_a7cf4885.png'
+        if (fs.existsSync(modalPath)) {
+            const buf = fs.readFileSync(modalPath)
+            const hit = await core.findGemSkipButton(buf)
+            assert(hit && hit.x > 350 && hit.x < 430 && hit.y > 70 && hit.y < 115, `Unexpected gem skip hit: ${JSON.stringify(hit)}`)
+        }
+        if (fs.existsSync(path.join(SCRATCH_DIR, 'live_5555_truck.png'))) {
+            const regular = await core.findGemSkipButton(fs.readFileSync(path.join(SCRATCH_DIR, 'live_5555_truck.png')), createGeometry(1280, 720))
+            assert.strictEqual(regular, null, `Regular truck modal must NOT match gem skip button: ${JSON.stringify(regular)}`)
+        }
+    })
+
     console.log(`\nALL ${passed} ORDER/TRADE TESTS PASSED!`)
 }
 

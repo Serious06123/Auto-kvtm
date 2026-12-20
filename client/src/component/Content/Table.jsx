@@ -244,10 +244,10 @@ const RunningTable = (props) => {
                         Vòng {st.loopIndex || 0}/{totalFreq}
                     </Tag>
                     {(st.tradeRole === 'supplier' || record.gameOptions?.deviceRole === 'supplier') && (
-                        <Tag color="magenta">Acc phụ cấp đồ</Tag>
+                        <Tag color="magenta">Acc cung cấp</Tag>
                     )}
                     {(st.tradeRole === 'main' || record.gameOptions?.deviceRole === 'main') && (
-                        <Tag color="geekblue">Acc chính</Tag>
+                        <Tag color="geekblue">Acc chạy</Tag>
                     )}
                     <Tag>{elapsed}</Tag>
                     {st.recoveryCount > 0 && <Tag color="volcano">Khôi phục: {st.recoveryCount}</Tag>}

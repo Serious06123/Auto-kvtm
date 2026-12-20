@@ -558,8 +558,8 @@ const SkyGarden = (props) => {
                     onChange={setDeviceRole}
                     options={[
                       { value: 'normal', label: 'Bình thường' },
-                      { value: 'main', label: 'Acc chính (nhờ Acc phụ cấp đồ)' },
-                      { value: 'supplier', label: 'Acc phụ (chỉ trực tầng trệt cấp đồ)' },
+                      { value: 'main', label: 'Acc chạy (nhờ cấp đồ)' },
+                      { value: 'supplier', label: 'Acc cung cấp vật phẩm' },
                     ]}
                   />
                 </div>
@@ -680,7 +680,7 @@ const SkyGarden = (props) => {
               </Col>
               <Col span={24}>
                 <Checkbox checked={giaoHangCuUseSupplier} onChange={e => setGiaoHangCuUseSupplier(e.target.checked)}>
-                  Nhờ Acc phụ cấp đồ khi đơn thường thiếu
+                  Nhờ Acc cung cấp vật phẩm khi đơn thường thiếu
                 </Checkbox>
               </Col>
             </Row>
@@ -732,7 +732,7 @@ const SkyGarden = (props) => {
               )}
               <Col span={24}>
                 <Checkbox checked={useGemSkipCooldown} onChange={e => setUseGemSkipCooldown(e.target.checked)}>
-                  Cho phép dùng KC xóa thời gian hồi chuyến (mặc định tắt)
+                  Dùng KC bỏ qua thời gian hồi chuyến (mặc định tắt)
                 </Checkbox>
               </Col>
             </Row>
@@ -741,13 +741,13 @@ const SkyGarden = (props) => {
           {(deviceRole === 'main' || giaoHangCuUseSupplier) && (
             <Row gutter={[8, 8]} style={{ marginTop: 12, paddingLeft: 12, borderLeft: '2px solid #722ed1' }}>
               <Col span={24}>
-                <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 4 }}>Cấu hình Acc phụ cấp đồ</div>
+                <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 4 }}>Cấu hình Acc cung cấp vật phẩm</div>
                 <Space size="small" wrap>
                   <Select
                     size="small"
-                    style={{ width: 200 }}
+                    style={{ width: 210 }}
                     allowClear
-                    placeholder="Chọn ID máy Acc phụ..."
+                    placeholder="Chọn ID máy cung cấp..."
                     value={supplierDeviceId || undefined}
                     onChange={(v) => setSupplierDeviceId(v || '')}
                     options={(props.devicesOption || []).map((d) => ({ value: d.value, label: d.label || d.value }))}
@@ -771,7 +771,7 @@ const SkyGarden = (props) => {
 
           <div style={{ marginTop: 32 }}>
             <Button type="primary" block size="large" icon={<PlayCircleOutlined />} onClick={runAuto} disabled={deviceRole !== 'supplier' && !selectedAuto} style={{ height: 48, fontSize: 16, marginBottom: 16 }}>
-              {deviceRole === 'supplier' ? 'CHẠY TRỰC CẤP ĐỒ (ACC PHỤ)' : 'CHẠY AUTO'}
+              {deviceRole === 'supplier' ? 'CHẠY TRỰC CẤP ĐỒ (ACC CUNG CẤP)' : 'CHẠY AUTO'}
             </Button>
             <Flex gap="small">
               <Button block icon={<PlusOutlined />} onClick={() => { setEditingAuto(null); setCreateOpen(true); }}>
