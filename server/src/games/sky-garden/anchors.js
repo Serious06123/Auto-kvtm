@@ -111,6 +111,7 @@ const UI_ANCHORS = {
     ],
     // Big green production drop box (verified at 514, 363 -> dx=-126, fromBot=357)
     defaultProductDrop: { mode: AnchorMode.BOTTOM_CENTER, x: -166, y: 317, w: 80, h: 80 },
+    makePrevArrow: { mode: AnchorMode.BOTTOM_CENTER, x: -131, y: 452, w: 36, h: 36 },
     makeNextArrow: { mode: AnchorMode.BOTTOM_CENTER, x: 162, y: 452, w: 36, h: 36 },
     // Machine repair green coin button inside info modal (verified live on 1280x720 at 940, 480 -> dx=+300, dy=+120)
     makeRepairConfirmButton: { mode: AnchorMode.FIXED_CENTER, x: 265, y: 101, w: 70, h: 38 },

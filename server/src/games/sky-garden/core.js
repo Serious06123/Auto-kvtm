@@ -820,7 +820,254 @@ const plantTrees = async (driver, mutex, treeKey, floor = 4, pot = 5, isFindNext
     }
 }
 
-const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex) => {
+const MAKE_PROD_ALIASES = {
+    'nuoc-hoa-hoa-hong': 'nuoc-hoa-hong',
+}
+
+const _getMakeRecipeIconPath = (itemKey) => {
+    if (!itemKey) return null
+    const key = String(itemKey).trim()
+    const prodName = MAKE_PROD_ALIASES[key] || key
+    const candidates = [
+        { path: resolve(__dirname, `./icons_prod/${prodName}.png`), source: 'icons_prod', threshold: 0.90, fastAccept: 0.93 },
+        { path: resolve(__dirname, `./icons/${key}.png`), source: 'icons', threshold: 0.78, fastAccept: 0.88 },
+        { path: resolve(__dirname, `./item/${key}.png`), source: 'item', threshold: 0.78, fastAccept: 0.88 },
+    ]
+    return candidates.find((c) => fs.existsSync(c.path)) || null
+}
+
+const _jimpToBgrMat = (jimpImg) => {
+    const rgba = cv.matFromImageData(jimpImg.bitmap)
+    const bgr = new cv.Mat()
+    try {
+        cv.cvtColor(rgba, bgr, cv.COLOR_RGBA2BGR)
+        return bgr
+    } finally {
+        rgba.delete()
+    }
+}
+
+const _getRecipeBoxSignature = (img, g, anchors) => {
+    const rs = g.renderScale || 1
+    const half = Math.max(8, Math.round(14 * rs))
+    const step = Math.max(2, Math.round(4 * rs))
+    const w = img.bitmap.width
+    const h = img.bitmap.height
+    const data = img.bitmap.data
+    const sig = []
+    for (let s = 0; s < anchors.makeSlotList.length; s++) {
+        const pt = g.resolvePointToScreen(anchors.makeSlotList[s])
+        const x0 = Math.max(0, pt.x - half)
+        const y0 = Math.max(0, pt.y - half)
+        const x1 = Math.min(w - 1, pt.x + half)
+        const y1 = Math.min(h - 1, pt.y + half)
+        for (let y = y0; y <= y1; y += step) {
+            for (let x = x0; x <= x1; x += step) {
+                const i = (y * w + x) * 4
+                sig.push(data[i], data[i + 1], data[i + 2])
+            }
+        }
+    }
+    return sig
+}
+
+const _signatureDiff = (a, b) => {
+    if (!a || !b || a.length !== b.length || a.length === 0) return Infinity
+    let sum = 0
+    for (let i = 0; i < a.length; i++) {
+        sum += Math.abs(a[i] - b[i])
+    }
+    return sum / a.length
+}
+
+const _matchMakeRecipeOnFrame = (img, tplBgr, g, anchors) => {
+    const rs = g.renderScale || 1
+    const boxSize = Math.max(tplBgr.cols, tplBgr.rows, Math.round(78 * rs))
+    const half = Math.round(boxSize / 2)
+    const w = img.bitmap.width
+    const h = img.bitmap.height
+    let best = { slotIndex: -1, px: 0, py: 0, score: -1 }
+    for (let s = 0; s < anchors.makeSlotList.length; s++) {
+        const pt = g.resolvePointToScreen(anchors.makeSlotList[s])
+        const x0 = Math.max(0, Math.min(w - 1, pt.x - half))
+        const y0 = Math.max(0, Math.min(h - 1, pt.y - half))
+        const cw = Math.max(1, Math.min(w - x0, boxSize))
+        const ch = Math.max(1, Math.min(h - y0, boxSize))
+        if (cw < tplBgr.cols || ch < tplBgr.rows) continue
+        const crop = img.clone().crop(x0, y0, cw, ch)
+        let cropMat = null
+        let res = null
+        try {
+            cropMat = _jimpToBgrMat(crop)
+            res = new cv.Mat()
+            cv.matchTemplate(cropMat, tplBgr, res, cv.TM_CCOEFF_NORMED)
+            const mm = cv.minMaxLoc(res)
+            if (Number.isFinite(mm.maxVal) && mm.maxVal > best.score) {
+                best = {
+                    slotIndex: s,
+                    px: x0 + mm.maxLoc.x + Math.floor(tplBgr.cols / 2),
+                    py: y0 + mm.maxLoc.y + Math.floor(tplBgr.rows / 2),
+                    score: mm.maxVal,
+                }
+            }
+        } finally {
+            cropMat && cropMat.delete()
+            res && res.delete()
+        }
+    }
+    return best
+}
+
+const _navigateMakePages = async (driver, anchors, delta) => {
+    const steps = Math.abs(Math.round(delta || 0))
+    const arrow = delta >= 0 ? anchors.makeNextArrow : anchors.makePrevArrow
+    for (let i = 0; i < steps; i++) {
+        await _tapAnchor(driver, arrow)
+        await driver.sleep(0.25, { compensate: false })
+    }
+}
+
+/**
+ * Find a machine recipe slot by item image across pages (next then prev),
+ * caching its page delta and coordinates on driver.makeRecipeCache until the auto stops.
+ */
+const _findMakeRecipeSlot = async (driver, targetKey, absFloor = 0) => {
+    if (!driver.makeRecipeCache) {
+        driver.makeRecipeCache = new Map()
+    }
+    const g = _getGeometry(driver)
+    const anchors = _getAnchors(driver)
+    const cacheKey = `${absFloor}:${targetKey}`
+
+    if (driver.makeRecipeCache.has(cacheKey)) {
+        const cached = driver.makeRecipeCache.get(cacheKey)
+        if (cached.pageDelta !== 0) {
+            await _navigateMakePages(driver, anchors, cached.pageDelta)
+        }
+        const pt = cached.imgW === g.rawWidth && cached.imgH === g.rawHeight
+            ? { x: cached.px, y: cached.py }
+            : g.resolvePointToScreen(anchors.makeSlotList[cached.slotIndex] || anchors.makeSlotList[0])
+        return { x: pt.x, y: pt.y, slotIndex: cached.slotIndex, pageDelta: cached.pageDelta, fromCache: true }
+    }
+
+    const tplInfo = _getMakeRecipeIconPath(targetKey)
+    if (!tplInfo) {
+        driver.appendLog?.(`[Sản xuất] Không có ảnh mẫu cho công thức "${targetKey}".`)
+        return null
+    }
+    if (typeof driver.screenshot !== 'function') {
+        return null
+    }
+
+    const captureFrame = async () => {
+        try {
+            const buf = await _captureScreenshotBuffer(driver)
+            return buf ? await Jimp.read(buf) : null
+        } catch (_) {
+            return null
+        }
+    }
+
+    const rawTpl = await Jimp.read(tplInfo.path)
+    const tw = Math.max(8, Math.round(rawTpl.bitmap.width * (g.renderScale || 1)))
+    const th = Math.max(8, Math.round(rawTpl.bitmap.height * (g.renderScale || 1)))
+    if (tw !== rawTpl.bitmap.width || th !== rawTpl.bitmap.height) {
+        rawTpl.resize(tw, th)
+    }
+
+    let tplBgr = null
+    try {
+        tplBgr = _jimpToBgrMat(rawTpl)
+        let currentPageDelta = 0
+        let bestOverall = { slotIndex: -1, px: 0, py: 0, score: -1, pageDelta: 0, imgW: g.rawWidth, imgH: g.rawHeight }
+
+        const checkCurrentPage = async (img) => {
+            if (!img) return null
+            const frameG = createGeometry(img.bitmap.width, img.bitmap.height)
+            const hit = _matchMakeRecipeOnFrame(img, tplBgr, frameG, anchors)
+            if (hit.score > bestOverall.score) {
+                bestOverall = {
+                    ...hit,
+                    pageDelta: currentPageDelta,
+                    imgW: img.bitmap.width,
+                    imgH: img.bitmap.height,
+                }
+            }
+            return hit
+        }
+
+        const firstImg = await captureFrame()
+        if (!firstImg) return null
+        let lastSig = _getRecipeBoxSignature(firstImg, createGeometry(firstImg.bitmap.width, firstImg.bitmap.height), anchors)
+        let hit = await checkCurrentPage(firstImg)
+
+        if (!hit || hit.score < tplInfo.fastAccept) {
+            // Sweep forward using makeNextArrow (stops early when recipe grid pixels stop changing)
+            const maxSteps = 5
+            for (let step = 0; step < maxSteps; step++) {
+                await _tapAnchor(driver, anchors.makeNextArrow)
+                await driver.sleep(0.25, { compensate: false })
+                const img = await captureFrame()
+                if (!img) break
+                const sig = _getRecipeBoxSignature(img, createGeometry(img.bitmap.width, img.bitmap.height), anchors)
+                if (_signatureDiff(lastSig, sig) < 2.5) break
+                lastSig = sig
+                currentPageDelta++
+                hit = await checkCurrentPage(img)
+                if (hit && hit.score >= tplInfo.fastAccept) break
+            }
+        }
+
+        if (bestOverall.score < tplInfo.fastAccept) {
+            // Sweep backward using makePrevArrow to catch recipes before the opening page
+            const maxBack = currentPageDelta + 6
+            for (let step = 0; step < maxBack; step++) {
+                await _tapAnchor(driver, anchors.makePrevArrow)
+                await driver.sleep(0.25, { compensate: false })
+                const img = await captureFrame()
+                if (!img) break
+                const sig = _getRecipeBoxSignature(img, createGeometry(img.bitmap.width, img.bitmap.height), anchors)
+                if (_signatureDiff(lastSig, sig) < 2.5) break
+                lastSig = sig
+                currentPageDelta--
+                hit = await checkCurrentPage(img)
+                if (hit && hit.score >= tplInfo.fastAccept) break
+            }
+        }
+
+        if (bestOverall.slotIndex < 0 || bestOverall.score < tplInfo.threshold) {
+            driver.appendLog?.(`[Sản xuất] Không tìm thấy "${targetKey}" (điểm cao nhất ${bestOverall.score.toFixed(3)} < ${tplInfo.threshold}).`)
+            return null
+        }
+
+        const moveDelta = bestOverall.pageDelta - currentPageDelta
+        if (moveDelta !== 0) {
+            await _navigateMakePages(driver, anchors, moveDelta)
+        }
+        driver.makeRecipeCache.set(cacheKey, {
+            pageDelta: bestOverall.pageDelta,
+            slotIndex: bestOverall.slotIndex,
+            px: bestOverall.px,
+            py: bestOverall.py,
+            imgW: bestOverall.imgW,
+            imgH: bestOverall.imgH,
+            score: bestOverall.score,
+        })
+        driver.appendLog?.(`[Sản xuất] Đã lưu vị trí "${targetKey}" (${tplInfo.source}, pageDelta=${bestOverall.pageDelta}, ô #${bestOverall.slotIndex}, score=${bestOverall.score.toFixed(3)}).`)
+        return {
+            x: bestOverall.px,
+            y: bestOverall.py,
+            slotIndex: bestOverall.slotIndex,
+            pageDelta: bestOverall.pageDelta,
+            score: bestOverall.score,
+            fromCache: false,
+        }
+    } finally {
+        tplBgr && tplBgr.delete()
+    }
+}
+
+const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex, itemKey = null) => {
     if (mutex.value >= 1) return
     driver.setStep?.(`Đang sản xuất (tầng ${floor})`)
 
@@ -888,16 +1135,30 @@ const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex) => {
 
     const g = _getGeometry(driver)
     const anchors = _getAnchors(driver)
-    const safeSlot = Math.max(0, Math.round(Number(slot) || 0))
-    const pageIndex = Math.floor(safeSlot / anchors.makeSlotList.length)
-    const localSlotIndex = safeSlot % anchors.makeSlotList.length
+    const targetItemKey = (typeof itemKey === 'string' && itemKey.trim())
+        ? itemKey.trim()
+        : (typeof slot === 'string' && slot.trim() && !/^\d+$/.test(slot.trim()) ? slot.trim() : null)
 
-    for (let p = 0; p < pageIndex; p++) {
-        await _tapAnchor(driver, anchors.makeNextArrow)
-        await driver.sleep(0.25, { compensate: false })
+    let recipePt = null
+    if (targetItemKey) {
+        const absFloor = startLogical + requestedFloorOffset
+        recipePt = await _findMakeRecipeSlot(driver, targetItemKey, absFloor)
+        if (!recipePt) {
+            await backToGame(driver)
+            return
+        }
+    } else {
+        const safeSlot = Math.max(0, Math.round(Number(slot) || 0))
+        const pageIndex = Math.floor(safeSlot / anchors.makeSlotList.length)
+        const localSlotIndex = safeSlot % anchors.makeSlotList.length
+
+        for (let p = 0; p < pageIndex; p++) {
+            await _tapAnchor(driver, anchors.makeNextArrow)
+            await driver.sleep(0.25, { compensate: false })
+        }
+
+        recipePt = g.resolvePointToScreen(anchors.makeSlotList[localSlotIndex])
     }
-
-    const recipePt = g.resolvePointToScreen(anchors.makeSlotList[localSlotIndex])
     const dropPt = g.resolvePointToScreen(anchors.defaultProductDrop)
 
     for (let i = 0; i < number; i++) {
@@ -2962,6 +3223,8 @@ const _sell = async (driver, isAds = true, maxPriceOrOpts = false) => {
 }
 
 module.exports._sell = _sell
+module.exports._findMakeRecipeSlot = _findMakeRecipeSlot
+module.exports._getMakeRecipeIconPath = _getMakeRecipeIconPath
 module.exports.findFloatingOverlayLeft = findFloatingOverlayLeft
 module.exports.parkFloatingOverlay = parkFloatingOverlay
 module.exports.findGreenPackConfirmButton = findGreenPackConfirmButton

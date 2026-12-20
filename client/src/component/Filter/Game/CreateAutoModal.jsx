@@ -117,7 +117,8 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
     if (selectedFunc === 'goUp' || selectedFunc === 'goDown') {
       snippet += `, ${funcParams.times || 1}`
     } else if (selectedFunc === 'makeItems') {
-      snippet += `, ${funcParams.floor || 1}, ${funcParams.slot || 0}, ${funcParams.number || 1}, mutex`
+      const target = funcParams.itemKey ? `'${funcParams.itemKey}'` : (funcParams.slot || 0)
+      snippet += `, ${funcParams.floor || 1}, ${target}, ${funcParams.number || 1}, mutex`
     } else if (selectedFunc === 'sleep') {
       snippet = `await driver.sleep(${funcParams.seconds || 1}`
     } else if (selectedFunc === 'harvestTrees') {
@@ -169,21 +170,38 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
       return null
     }
     if (selectedFunc === 'makeItems') {
+      const recipeOptions = (metadata?.makeRecipes && metadata.makeRecipes.length > 0)
+        ? metadata.makeRecipes
+        : Array.from(new Set(Object.values(metadata?.consts?.ProductKeys || {}))).sort()
       return (
         <Row gutter={16}>
-          <Col span={8}>
-            <Form.Item label="Tầng của máy hiện tại">
-              <InputNumber min={1} max={2} value={funcParams.floor} onChange={(v) => setFuncParams({ ...funcParams, floor: v })} />
+          <Col span={5}>
+            <Form.Item label="Tầng máy">
+              <InputNumber min={1} max={5} value={funcParams.floor} onChange={(v) => setFuncParams({ ...funcParams, floor: v })} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
-          <Col span={8}>
-            <Form.Item label="Vp ô thứ mấy (0-5)">
-              <InputNumber min={0} max={4} value={funcParams.slot} onChange={(v) => setFuncParams({ ...funcParams, slot: v })} />
+          <Col span={9}>
+            <Form.Item label="Vật phẩm (tự tìm theo ảnh)">
+              <Select
+                allowClear
+                showSearch
+                placeholder="Để trống = dùng ô số"
+                value={funcParams.itemKey || undefined}
+                onChange={(v) => setFuncParams({ ...funcParams, itemKey: v || '' })}
+                optionFilterProp="children"
+              >
+                {recipeOptions.map(k => <Option key={k} value={k}>{k}</Option>)}
+              </Select>
             </Form.Item>
           </Col>
-          <Col span={8}>
-            <Form.Item label="Số lượng sản xuất">
-              <InputNumber min={1} value={funcParams.number} onChange={(v) => setFuncParams({ ...funcParams, number: v })} />
+          <Col span={5}>
+            <Form.Item label="Ô số (cũ)">
+              <InputNumber min={0} max={20} disabled={Boolean(funcParams.itemKey)} value={funcParams.slot} onChange={(v) => setFuncParams({ ...funcParams, slot: v })} style={{ width: '100%' }} />
+            </Form.Item>
+          </Col>
+          <Col span={5}>
+            <Form.Item label="Số lượng">
+              <InputNumber min={1} value={funcParams.number} onChange={(v) => setFuncParams({ ...funcParams, number: v })} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
         </Row>

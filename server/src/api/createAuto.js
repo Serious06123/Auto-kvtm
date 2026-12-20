@@ -88,6 +88,26 @@ function parseCoreExports() {
     }
 }
 
+const getMakeRecipesList = (consts = {}) => {
+    const keys = new Set()
+    const skip = new Set(['mit-say-test', 'chuon-chuon-test'])
+    const iconsProdDir = path.resolve(__dirname, '../games/sky-garden/icons_prod')
+    try {
+        if (fs.existsSync(iconsProdDir)) {
+            for (const f of fs.readdirSync(iconsProdDir)) {
+                if (f.endsWith('.png')) {
+                    const name = f.slice(0, -4)
+                    if (name && !skip.has(name)) keys.add(name)
+                }
+            }
+        }
+    } catch (_) {}
+    for (const v of Object.values(consts.ProductKeys || {})) {
+        if (typeof v === 'string' && v && !skip.has(v)) keys.add(v)
+    }
+    return Array.from(keys).sort()
+}
+
 const getMetadata = async (req, res, next) => {
     const functions = parseCoreExports()
     let consts = {}
@@ -98,7 +118,8 @@ const getMetadata = async (req, res, next) => {
     } catch (e) {
         consts = {}
     }
-    res.json({ functions, consts })
+    const makeRecipes = getMakeRecipesList(consts)
+    res.json({ functions, consts, makeRecipes })
 }
 
 const readAuto = async (req, res, next) => {

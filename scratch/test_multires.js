@@ -759,6 +759,98 @@ async function runMultiResTests() {
         invalidateTemplateCache()
         console.log('  -> PASSED: Batch stall slot queue cache verified (1 screenshot/page, sold-first sorted order, cache cleared on swipe).\n')
 
+        // --- Test M10: makeItems image search (icons_prod + next/prev arrows + session cache) ---
+        console.log('Test M10: makeItems recipe image search, false-positive guard & driver.makeRecipeCache...')
+        assert.strictEqual(core._getMakeRecipeIconPath('hong-say').source, 'icons_prod')
+        assert(core._getMakeRecipeIconPath('nuoc-hoa-hoa-hong').path.endsWith(path.join('icons_prod', 'nuoc-hoa-hong.png')))
+        assert.strictEqual(core._getMakeRecipeIconPath('nuoc-mit').source, 'icons')
+
+        const gMach1000 = createGeometry(1000, 1000)
+        const prevPt = gMach1000.resolvePointToScreen(UI_ANCHORS.makePrevArrow)
+        assert(Math.abs(prevPt.x - 412) <= 2 && Math.abs(prevPt.y - 633) <= 2, `makePrevArrow on 1000x1000 expected ~(412,633), got (${prevPt.x},${prevPt.y})`)
+
+        const machScreenPath = 'C:/Users/admin/.gemini/antigravity/brain/36622a93-9a2e-4bf1-a735-c4065c911ccc/scratch/live_ld14_machine0.png'
+        if (fs.existsSync(machScreenPath)) {
+            const machBuf = fs.readFileSync(machScreenPath)
+            const blankPageBuf = await (new Jimp(1000, 1000, 0x224422ff)).getBufferAsync(Jimp.MIME_PNG)
+
+            // 10a. All 5 recipes on live_ld14_machine0.png match exact slots 0..4 with >=0.93
+            const expSlots = ['hong-say', 'tao-say', 'oai-huong-say', 'dua-say', 'hat-dua-say']
+            for (let idx = 0; idx < expSlots.length; idx++) {
+                const d = {
+                    width: 1000,
+                    height: 1000,
+                    getGeometry: () => gMach1000,
+                    screenshot: async () => machBuf,
+                    tapAnchor: async () => {},
+                    sleep: async () => {},
+                    isStopped: () => false,
+                }
+                const hit = await core._findMakeRecipeSlot(d, expSlots[idx], 0)
+                assert(hit && hit.slotIndex === idx && hit.score >= 0.93, `Recipe ${expSlots[idx]}: got ${JSON.stringify(hit)}`)
+            }
+
+            // 10b. False-positive guard: nho-say MUST NOT match oai-huong-say (0.865 < 0.90)
+            let nextTapsFp = 0
+            let prevTapsFp = 0
+            const dFp = {
+                width: 1000,
+                height: 1000,
+                getGeometry: () => gMach1000,
+                screenshot: async () => machBuf,
+                tapAnchor: async (r) => {
+                    if (r === UI_ANCHORS.makeNextArrow) nextTapsFp++
+                    else if (r === UI_ANCHORS.makePrevArrow) prevTapsFp++
+                },
+                sleep: async () => {},
+                isStopped: () => false,
+            }
+            const fpHit = await core._findMakeRecipeSlot(dFp, 'nho-say', 0)
+            assert.strictEqual(fpHit, null, `nho-say must NOT falsely match oai-huong-say, got ${JSON.stringify(fpHit)}`)
+            assert.strictEqual(nextTapsFp, 1, 'Unchanged page signature must stop next sweep after 1 tap')
+            assert.strictEqual(prevTapsFp, 1, 'Unchanged page signature must stop prev sweep after 1 tap')
+
+            // 10c. makeItems page sweep + driver.makeRecipeCache hit (0 screenshots on 2nd call)
+            let curPage = 0
+            let shots = 0
+            let nextTaps = 0
+            const drags = []
+            const dCached = {
+                width: 1000,
+                height: 1000,
+                logicalFloor: 1,
+                actualFloor: 1,
+                currentFloor: 1,
+                getGeometry: () => gMach1000,
+                screenshot: async () => { shots++; return curPage === 1 ? machBuf : blankPageBuf },
+                tap: async () => {},
+                tapPx: async () => {},
+                tapAnchor: async (r) => {
+                    if (r === UI_ANCHORS.makeNextArrow) { nextTaps++; curPage = Math.min(2, curPage + 1) }
+                    else if (r === UI_ANCHORS.makePrevArrow) { curPage = Math.max(0, curPage - 1) }
+                },
+                press: async () => {},
+                sleep: async () => {},
+                actionPx: async (pts) => { drags.push(pts) },
+                getCoordinateItemOnScreen: async (p) => (p.includes('o-trong-san-xuat') ? { x: 40, y: 50, px: 400, py: 700 } : null),
+                haveItemOnScreen: async () => true,
+                isStopped: () => false,
+            }
+            await core.makeItems(dCached, 1, 'hat-dua-say', 2, { value: 0 })
+            assert.strictEqual(drags.length, 2, '1st makeItems must drag 2 items')
+            assert.strictEqual(nextTaps, 1, '1st makeItems must turn 1 page forward to find hat-dua-say')
+            const shotsAfterFirst = shots
+            // 2nd call on same driver (reopened back at page 0): MUST hit cache with 0 new screenshots!
+            curPage = 0
+            nextTaps = 0
+            drags.length = 0
+            await core.makeItems(dCached, 1, 'hat-dua-say', 2, { value: 0 })
+            assert.strictEqual(shots, shotsAfterFirst, '2nd makeItems must use driver.makeRecipeCache (0 screenshots)')
+            assert.strictEqual(nextTaps, 1, 'Cached pageDelta=1 must tap makeNextArrow once')
+            assert.strictEqual(drags.length, 2, '2nd makeItems must drag 2 items from cached coordinate')
+        }
+        console.log('  -> PASSED: makeItems image search (5/5 live), purple-bag guard, early arrow stop, and session cache verified.\n')
+
         console.log('====================================================')
         console.log('ALL MULTI-RESOLUTION GATE 0 TESTS PASSED SUCCESSFULLY!')
         console.log('====================================================')

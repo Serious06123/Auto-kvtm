@@ -10,7 +10,7 @@ const REGEX = {
     goUp: /await\s+core\.goUp\(\s*driver\s*,\s*(\d+)\s*\);?/,
     goDown: /await\s+core\.goDown\(\s*driver\s*,\s*(\d+)\s*\);?/,
     goDownLast: /await\s+core\.goDownLast\(\s*driver\s*\);?/,
-    makeItems: /await\s+core\.makeItems\(\s*driver\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*mutex\s*\);?/,
+    makeItems: /await\s+core\.makeItems\(\s*driver\s*,\s*(\d+)\s*,\s*(\d+|['"][^'"]+['"]|ProductKeys(?:\.\w+|\[\s*['"][^'"]+['"]\s*\]))\s*,\s*(\d+)\s*,\s*mutex(?:\s*,\s*['"]([^'"]+)['"])?\s*\);?/,
     sleep: /await\s+driver\.sleep\(\s*(\d+(\.\d+)?)\s*\);?/,
     harvestTrees: /await\s+core\.harvestTrees\(\s*driver\s*,\s*mutex\s*,\s*(\d+)\s*,\s*(\d+)\s*\);?/,
     plantTrees: /await\s+core\.plantTrees\(\s*driver\s*,\s*mutex\s*,\s*TreeKeys\.(\w+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(true|false))?\s*\);?/,
@@ -47,7 +47,10 @@ const TEMPLATES = {
     goUp: (p) => `await core.goUp(driver, ${p.times})`,
     goDown: (p) => `await core.goDown(driver, ${p.times})`,
     goDownLast: () => `await core.goDownLast(driver)`,
-    makeItems: (p) => `await core.makeItems(driver, ${p.floor}, ${p.slot}, ${p.number}, mutex)`,
+    makeItems: (p) => {
+        const target = p.itemKey ? `'${p.itemKey}'` : (p.slot ?? 0)
+        return `await core.makeItems(driver, ${p.floor}, ${target}, ${p.number}, mutex)`
+    },
     sleep: (p) => `await driver.sleep(${p.seconds})`,
     harvestTrees: (p) => `await core.harvestTrees(driver, mutex, ${p.floor}, ${p.pot})`,
     plantTrees: (p) => `await core.plantTrees(driver, mutex, TreeKeys.${p.treeKey}, ${p.floor}, ${p.pot}, ${p.isRight !== false})`,
@@ -109,7 +112,26 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                 if (match) {
                     const params = {}
                     if (key === 'goUp' || key === 'goDown') params.times = match[1]
-                    if (key === 'makeItems') { params.floor = match[1]; params.slot = match[2]; params.number = match[3] }
+                    if (key === 'makeItems') {
+                        params.floor = match[1]
+                        params.number = match[3]
+                        const slotToken = (match[2] || '').trim()
+                        if (match[4]) {
+                            params.slot = /^\d+$/.test(slotToken) ? slotToken : 0
+                            params.itemKey = match[4]
+                        } else if (/^['"].*['"]$/.test(slotToken)) {
+                            params.slot = 0
+                            params.itemKey = slotToken.slice(1, -1)
+                        } else if (slotToken.startsWith('ProductKeys')) {
+                            const pkMatch = slotToken.match(/ProductKeys(?:\.(\w+)|\[\s*['"]([^'"]+)['"]\s*\])/)
+                            const rawKey = pkMatch ? (pkMatch[1] || pkMatch[2]) : ''
+                            params.slot = 0
+                            params.itemKey = metadata?.consts?.ProductKeys?.[rawKey] || rawKey
+                        } else {
+                            params.slot = slotToken
+                            params.itemKey = ''
+                        }
+                    }
                     if (key === 'sleep') params.seconds = match[1]
                     if (key === 'harvestTrees') { params.floor = match[1]; params.pot = match[2] }
                     if (key === 'plantTrees') {
@@ -226,7 +248,8 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
         if (selectedFunc === 'goUp' || selectedFunc === 'goDown') newStep.params.times = newStep.params.times || 1
         if (selectedFunc === 'makeItems') {
             newStep.params.floor = newStep.params.floor || 1
-            newStep.params.slot = newStep.params.slot || 0
+            newStep.params.slot = newStep.params.slot ?? 0
+            newStep.params.itemKey = newStep.params.itemKey || ''
             newStep.params.number = newStep.params.number || 1
         }
         if (selectedFunc === 'sleep') newStep.params.seconds = newStep.params.seconds || 1
@@ -272,7 +295,7 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
             case 'goUp': return <Tag color="blue">Kéo lên {p.times} lần</Tag>
             case 'goDown': return <Tag color="cyan">Kéo xuống {p.times} lần</Tag>
             case 'goDownLast': return <Tag color="cyan">Kéo xuống cuối</Tag>
-            case 'makeItems': return <Tag color="purple">SX: Tầng {p.floor}, Ô {p.slot}, SL {p.number}</Tag>
+            case 'makeItems': return <Tag color="purple">SX: Tầng {p.floor}, {p.itemKey ? `SP ${p.itemKey}` : `Ô ${p.slot}`}, SL {p.number}</Tag>
             case 'sleep': return <Tag color="orange">Nghỉ {p.seconds}s</Tag>
             case 'harvestTrees': return <Tag color="green">Thu hoạch: {p.floor} tầng, {p.pot} chậu</Tag>
             case 'plantTrees': return <Tag color="lime">Trồng {p.treeKey}: {p.floor} tầng, {p.pot} chậu {p.isRight === false ? '(Trái)' : '(Phải)'}</Tag>
@@ -305,11 +328,28 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
             )
         }
         if (selectedFunc === 'makeItems') {
+            const recipeOptions = (metadata?.makeRecipes && metadata.makeRecipes.length > 0)
+                ? metadata.makeRecipes
+                : Array.from(new Set(Object.values(metadata?.consts?.ProductKeys || {}))).sort()
             return (
                 <Row gutter={16}>
-                    <Col span={8}><Form.Item label="Floor (Tầng)"><InputNumber min={1} max={5} value={tempParams.floor} onChange={v => setP('floor', v)} /></Form.Item></Col>
-                    <Col span={8}><Form.Item label="Slot (Ô 0-5)"><InputNumber min={0} max={5} value={tempParams.slot} onChange={v => setP('slot', v)} /></Form.Item></Col>
-                    <Col span={8}><Form.Item label="Count (SL)"><InputNumber min={1} value={tempParams.number} onChange={v => setP('number', v)} /></Form.Item></Col>
+                    <Col span={6}><Form.Item label="Floor (Tầng)"><InputNumber min={1} max={5} value={tempParams.floor} onChange={v => setP('floor', v)} style={{ width: '100%' }} /></Form.Item></Col>
+                    <Col span={8}>
+                        <Form.Item label="Vật phẩm (tự tìm theo ảnh)">
+                            <Select
+                                allowClear
+                                showSearch
+                                placeholder="Để trống = dùng ô số"
+                                value={tempParams.itemKey || undefined}
+                                onChange={v => setP('itemKey', v || '')}
+                                optionFilterProp="children"
+                            >
+                                {recipeOptions.map(k => <Option key={k} value={k}>{k}</Option>)}
+                            </Select>
+                        </Form.Item>
+                    </Col>
+                    <Col span={5}><Form.Item label="Slot (Ô số)"><InputNumber min={0} max={20} disabled={Boolean(tempParams.itemKey)} value={tempParams.slot} onChange={v => setP('slot', v)} style={{ width: '100%' }} /></Form.Item></Col>
+                    <Col span={5}><Form.Item label="Count (SL)"><InputNumber min={1} value={tempParams.number} onChange={v => setP('number', v)} style={{ width: '100%' }} /></Form.Item></Col>
                 </Row>
             )
         }
