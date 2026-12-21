@@ -625,7 +625,7 @@ async function runTests() {
                     soldTaps++
                     return true
                 },
-                haveItemOnScreen: async () => false,
+                haveItemOnScreen: async (itemPath) => Boolean(slotAvailable && itemPath && itemPath.includes('chua-chon')),
                 isStopped: () => stopped,
             }
 
@@ -1387,7 +1387,7 @@ async function runTests() {
             sellDriver.lastTappedPoint = { x: 18.5, y: 48.2 }
             return true
         }
-        sellDriver.haveItemOnScreen = async () => false
+        sellDriver.haveItemOnScreen = async (itemPath) => Boolean(itemPath && itemPath.includes('chua-chon'))
         sellDriver.isStopped = () => false
 
         await core.sellItems(
@@ -1404,7 +1404,7 @@ async function runTests() {
         assert(sellPausedMs.includes(1500), `Expected 1500ms afterScrollToStartDelay preserved, got ${JSON.stringify(sellPausedMs)}`)
         assert(sellPausedMs.includes(600), `Expected 600ms emptySlotDelay preserved, got ${JSON.stringify(sellPausedMs)}`)
         assert(sellPausedMs.includes(500), `Expected 500ms selectSlotDelay & backToGame preserved, got ${JSON.stringify(sellPausedMs)}`)
-        assert(sellPausedMs.includes(200), `Expected 200ms _sell delay preserved, got ${JSON.stringify(sellPausedMs)}`)
+        assert(sellPausedMs.includes(300), `Expected 300ms _sell delay preserved, got ${JSON.stringify(sellPausedMs)}`)
         assert(sellPausedMs.includes(100), `Expected 100ms backToGame delay preserved, got ${JSON.stringify(sellPausedMs)}`)
         assert.strictEqual(sellDriver.accumulatedDelay, 0, `Expected sellItems to reset accumulatedDelay to 0 on exit (got ${sellDriver.accumulatedDelay})`)
         assert(sellLogged.some((line) => line.includes('p-tra') && line.includes('18.5%')), 'Expected sell log with itemId and tapped coord')
