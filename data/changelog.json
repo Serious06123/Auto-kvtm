@@ -1,13 +1,21 @@
 [
     {
-        "version": "4.2.0",
+        "version": "4.2.1",
         "date": "2026-12-21",
+        "changes": [
+            "Sửa lỗi bán hàng bấm nhầm ô đang bán: luôn chọn lại tab danh mục từng ô, kiểm tra khung chọn vật phẩm (chua-chon.png) trước khi bấm tab hoặc đưa số lượng về 0 (mở lại quầy tối đa 2 lần nếu kẹt), tăng nghỉ sau nút BÁN từ 0.2s lên 0.8s, nâng các nhịp chờ nhanh lên 0.3s và ghi log quét quầy chi tiết.",
+            "Sửa lỗi sản xuất vật phẩm (makeItems) trên độ phân giải 1000x1000: nới lề vùng cắt khớp công thức máy (boxSize +20px / tối thiểu 104 * rs), đồng bộ kích thước màn hình và scale ảnh mẫu trực tiếp theo ảnh chụp thật.",
+            "Nâng cấp cơ chế cập nhật (updateApp.js) an toàn hơn: dừng sạch tiến trình cũ (Server / Appium / Webpack của tool), kiểm tra đủ file lõi trước và sau khi copy, sao lưu sang update_backup/ rồi đồng bộ bằng robocopy (giữ nguyên dữ liệu cá nhân, auto/, item/, exec/.env; tự dọn file code/icon cũ và item_1000; tự rollback khi lỗi), chỉ chạy npm install khi package-lock.json thay đổi, ghi log/update.log và dùng git pull --ff-only cho bản Git."
+        ]
+    },
+    {
+        "version": "4.2.0",
+        "date": "2026-12-20",
         "changes": [
             "Khuyến nghị dùng LDPlayer 14: vào game được độ phân giải 1000x1000 và hiển thị 4 tầng cùng lúc. Nếu bạn muốn hiện 4 tầng, hãy cập nhật/cài LDPlayer 14 vì 4 tầng trồng và thu hoạch cây nhanh hơn 2–3 tầng.",
             "Gộp chung 1000x1000 (1:1) vào công thức Gate 0 duy nhất (renderScale = min(W/1280, H/600), tự động hiển thị 4 tầng khi designHeight >= 1150): bỏ toàn bộ hardcode LEGACY_1000_* và thư mục item_1000/, dùng chung 1 bộ ảnh item/, giữ cuộn Launcher tìm game1 và đồng bộ ngưỡng nhận diện Giao Hàng Cú.",
-            "Tối ưu bán hàng & sửa lỗi bấm nhầm ô đang bán: cache hàng đợi ô đã bán / ô trống trong 1 ảnh chụp mỗi trang, chỉ đè giữ + max giá bán 1 lần cho mỗi loại vật phẩm trong cùng lượt mở quầy; luôn chọn lại tab danh mục từng ô, kiểm tra khung chọn vật phẩm (chua-chon.png) trước khi bấm tab hoặc về 0 (giới hạn mở lại quầy tối đa 2 lần chống lặp vô hạn), tăng nghỉ sau nút BÁN lên 0.8s, nâng các nhịp chờ nhanh lên 0.3s và ghi log quét quầy chi tiết.",
-            "Nâng cấp sản xuất vật phẩm (makeItems) & sửa lỗi 1000x1000: bổ sung bộ 85 ảnh công thức máy (icons_prod/), nút mũi tên trái (makePrevArrow), tự quét chuyển trang tới/lui theo ảnh công thức và lưu cache vị trí suốt phiên chạy auto; thêm dropdown chọn vật phẩm sản xuất trên giao diện; nới lề vùng cắt khớp công thức máy và luôn scale ảnh mẫu theo kích thước ảnh chụp thật để tránh lệch trên 1000x1000.",
-            "Nâng cấp cơ chế cập nhật (updateApp.js) an toàn hơn: dừng sạch tiến trình cũ (Server / Appium / Webpack của tool), kiểm tra đủ file lõi trước và sau khi copy, sao lưu sang update_backup/ rồi đồng bộ bằng robocopy (giữ nguyên dữ liệu cá nhân, auto/, item/, exec/.env; tự dọn file code/icon cũ và item_1000; tự rollback khi lỗi), chỉ chạy npm install khi package-lock.json thay đổi, ghi chi tiết log/update.log và dùng git pull --ff-only cho bản Git.",
+            "Tối ưu bán hàng: cache hàng đợi ô đã bán / ô trống trong 1 ảnh chụp mỗi trang (hết hàng đợi mới chụp lại rồi mới lướt quầy) và chỉ đè giữ + max giá bán 1 lần cho mỗi loại vật phẩm trong cùng lượt mở quầy (tự reset khi đóng/mở lại quầy hoặc sang vòng auto mới).",
+            "Nâng cấp sản xuất vật phẩm (makeItems): bổ sung bộ 85 ảnh công thức máy (icons_prod/), nút mũi tên trái (makePrevArrow), tự quét chuyển trang tới/lui theo ảnh công thức và lưu cache vị trí suốt phiên chạy auto; thêm dropdown chọn vật phẩm sản xuất trên giao diện tạo/sửa auto (vẫn tương thích ngược ô số cũ).",
             "Đang phát triển (đã khóa trên giao diện, mặc định tắt): Xe bò, Khinh khí cầu, nâng cấp Giao Hàng Cú, phối hợp 2 máy (Acc chạy ↔ Acc cung cấp vật phẩm) và bộ icon đơn hàng."
         ]
     },
