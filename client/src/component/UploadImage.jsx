@@ -58,7 +58,7 @@ const UploadImage = () => {
     const [cropSaving, setCropSaving] = useState(false)
     const [testTemplateValue, setTestTemplateValue] = useState('')
     const [testPosition, setTestPosition] = useState('')
-    const [testRate, setTestRate] = useState(0.85)
+    const [testRate, setTestRate] = useState(0.8)
     const [testLoading, setTestLoading] = useState(false)
     const [testResult, setTestResult] = useState(null)
     const [pickedPoint, setPickedPoint] = useState(null)
@@ -830,7 +830,7 @@ const UploadImage = () => {
                                     />
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                         <span>Ngưỡng:</span>
-                                        <InputNumber min={0.3} max={0.99} step={0.05} value={testRate} onChange={(v) => setTestRate(v ?? 0.85)} />
+                                        <InputNumber min={0.3} max={0.99} step={0.05} value={testRate} onChange={(v) => setTestRate(v ?? 0.8)} />
                                     </div>
                                     <Button block icon={<AimOutlined />} loading={testLoading} onClick={handleTestMatch}>
                                         Test nhận diện

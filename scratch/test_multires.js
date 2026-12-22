@@ -648,8 +648,8 @@ async function runMultiResTests() {
         invalidateTemplateCache()
         console.log('  -> PASSED: Unified Gate 0 on 1000x1000 verified (4 floors, single item/, launcher, bug head).\n')
 
-        // --- Test M9: Batch stall slot queue cache (1 screenshot scans all sold + empty slots) ---
-        console.log('Test M9: Batch stall slot queue cache in sellItems & sellEventItems...')
+        // --- Test M9: Per-slot live re-scan & tight chuachon ROI in sellItems & sellEventItems ---
+        console.log('Test M9: Per-slot live re-scan & chuachon ROI guard in sellItems & sellEventItems...')
         saveAll({
             'sell.openShopDelay': 0,
             'sell.afterScrollToStartDelay': 0,
@@ -659,37 +659,37 @@ async function runMultiResTests() {
             'sell.collectMoneyDelay': 0,
             'sell.maxPriceHoldMs': 3000,
         })
-        const soldTpl = await Jimp.read(path.resolve(__dirname, '../server/src/games/sky-garden/item/o-da-ban.png'))
-        const emptyTpl = await Jimp.read(path.resolve(__dirname, '../server/src/games/sky-garden/item/o-trong-ban.png'))
-        const makeStallFrame = async (soldPts, emptyPts) => {
-            const c = new Jimp(1280, 720, 0x775533ff)
-            for (const [x, y] of soldPts) c.composite(soldTpl, x, y)
-            for (const [x, y] of emptyPts) c.composite(emptyTpl, x, y)
-            return await c.getBufferAsync(Jimp.MIME_PNG)
+        const gBatch = createGeometry(1280, 720)
+        // Verify SlotPositions.chuachon eliminates false positives on empty stall slots while matching real open pickers
+        const chuaChonPath = path.resolve(__dirname, '../server/src/games/sky-garden/item/chua-chon.png')
+        const scratchDir = 'C:/Users/admin/.gemini/antigravity/brain/36622a93-9a2e-4bf1-a735-c4065c911ccc/scratch'
+        for (const [fname, expected] of [
+            ['live_5555_stall.png', 0],
+            ['live_bando_open.png', 1],
+            ['live_ld14_sell_picker.png', 1],
+            ['live_selling_click.png', 0],
+        ]) {
+            const fp = path.join(scratchDir, fname)
+            if (fs.existsSync(fp)) {
+                const res = await testMatchCoordinates(fs.readFileSync(fp), chuaChonPath, 'chuachon', 0.85)
+                assert.strictEqual(res.matches.length, expected, `ROI chuachon on ${fname}: expected ${expected}, got ${res.matches.length} (best=${res.bestScore})`)
+            }
         }
-        // Inside quayhang FIXED_CENTER (-395, -230, 790, 520) on 1280x720 => [245..1035, 130..650]
-        const framePage1 = await makeStallFrame(
-            [[650, 420], [320, 200], [520, 200]], // intentionally unsorted order
-            [[760, 200]]
-        )
-        const frameEmpty = await makeStallFrame([], [])
-        const framePage2 = await makeStallFrame([], [[420, 420]])
 
-        let shotIdx = 0
-        const seqFrames = [framePage1, frameEmpty, framePage2, frameEmpty]
+        // Per-slot re-scan: after selling empty slot #1, a newly bought sold slot appears and MUST be collected immediately before empty slot #2
+        let scanStep = 0
+        let soldScans = 0
+        let emptyScans = 0
+        let goodsTabTaps = 0
         const tappedOrder = []
         const priceHolds = []
-        let goodsTabTaps = 0
-        const gBatch = createGeometry(1280, 720)
-        const batchDriver = {
+        const liveRescanDriver = {
             width: 1280,
             height: 720,
             getGeometry: () => gBatch,
             syncWindowSize: () => {},
-            screenshot: async () => seqFrames[Math.min(shotIdx++, seqFrames.length - 1)],
             tap: async () => {},
             tapPx: async (x, y) => {
-                // Only record slot taps inside quayhang (ignore category tabs & stall open button)
                 if (x >= 260 && x <= 900 && y >= 150 && y <= 550) {
                     tappedOrder.push(`${Math.round(x)},${Math.round(y)}`)
                 }
@@ -703,15 +703,32 @@ async function runMultiResTests() {
             actionPx: async () => {},
             press: async () => {},
             sleep: async () => {},
-            getCoordinateItemOnScreen: async () => null,
-            tapItemOnScreen: async () => true,
+            getCoordinateItemOnScreen: async (itemPath) => {
+                if (itemPath.includes('o-da-ban')) {
+                    soldScans++
+                    if (scanStep === 1) return { x: 40, y: 30, px: 512, py: 216 }
+                    return null
+                }
+                if (itemPath.includes('o-trong-ban')) {
+                    emptyScans++
+                    if (scanStep === 0) return { x: 30, y: 30, px: 384, py: 216 }
+                    if (scanStep === 2) return { x: 50, y: 30, px: 640, py: 216 }
+                    return null
+                }
+                return null
+            },
+            haveItemOnScreen: async (p) => Boolean(p && p.includes('chua-chon')),
+            tapItemOnScreen: async () => {
+                scanStep++
+                return true
+            },
             isStopped: () => false,
         }
         const m2Batch = { value: 0 }
         await core.sellItems(
-            batchDriver,
+            liveRescanDriver,
             SellItemOptions.goods,
-            [{ key: ProductKeys.traHoaHong, value: 5 }],
+            [{ key: ProductKeys.traHoaHong, value: 3 }],
             { value: 0 },
             m2Batch,
             false,
@@ -719,33 +736,25 @@ async function runMultiResTests() {
             true,
             { skipPrepare: true, maxPrice: true }
         )
-        assert.strictEqual(m2Batch.value, 5, `Expected 5 items sold across 2 pages, got ${m2Batch.value}`)
-        assert.strictEqual(goodsTabTaps, 5, `Expected goods tab re-selected on all 5 slots, got ${goodsTabTaps}`)
-        assert.strictEqual(shotIdx, 3, `Expected 3 screenshots total (page1 + recheck empty + page2), got ${shotIdx}`)
-        assert.strictEqual(priceHolds.length, 1, `Expected max price hold ONCE across all 5 cached slots, got ${priceHolds.length}`)
-        // Verify sold slots tapped twice each in top->bottom, left->right order BEFORE empty slot!
-        const cx = (x) => x + Math.floor(soldTpl.bitmap.width / 2)
-        const cy = (y) => y + Math.floor(soldTpl.bitmap.height / 2)
-        const ecx = (x) => x + Math.floor(emptyTpl.bitmap.width / 2)
-        const ecy = (y) => y + Math.floor(emptyTpl.bitmap.height / 2)
+        assert.strictEqual(m2Batch.value, 3, `Expected 3 items sold via live re-scan, got ${m2Batch.value}`)
+        assert.strictEqual(soldScans, 3, `Expected soldSlot re-scanned before every single sale (3), got ${soldScans}`)
+        assert.strictEqual(emptyScans, 2, `Expected emptySellSlot scanned only when soldSlot is null (2), got ${emptyScans}`)
+        assert.strictEqual(goodsTabTaps, 3, `Expected goods tab re-selected on all 3 slots, got ${goodsTabTaps}`)
+        assert.strictEqual(priceHolds.length, 1, `Expected max price hold ONCE per stall session, got ${priceHolds.length}`)
         assert.deepStrictEqual(tappedOrder, [
-            `${cx(320)},${cy(200)}`, `${cx(320)},${cy(200)}`,
-            `${cx(520)},${cy(200)}`, `${cx(520)},${cy(200)}`,
-            `${cx(650)},${cy(420)}`, `${cx(650)},${cy(420)}`,
-            `${ecx(760)},${ecy(200)}`,
-            `${ecx(420)},${ecy(420)}`,
+            '384,216',
+            '512,216', '512,216',
+            '640,216',
         ])
 
-        // sellEventItems: 3 sold slots on 1 screenshot -> exits at quantity=3 with EXACTLY 1 screenshot!
-        const evFrame = await makeStallFrame([[320, 200], [520, 200], [650, 420]], [])
-        let evShots = 0
+        // sellEventItems: re-scans live for each slot up to quantity=3
+        let evSoldScans = 0
         let evSells = 0
-        const evBatchDriver = {
+        const evLiveDriver = {
             width: 1280,
             height: 720,
             getGeometry: () => gBatch,
             syncWindowSize: () => {},
-            screenshot: async () => { evShots++; return evFrame },
             tap: async () => {},
             tapPx: async () => {},
             tapAnchor: async (r) => { if (r === UI_ANCHORS.sellConfirmButton) evSells++ },
@@ -753,29 +762,33 @@ async function runMultiResTests() {
             swipe: async () => {},
             press: async () => {},
             sleep: async () => {},
-            getCoordinateItemOnScreen: async () => null,
+            getCoordinateItemOnScreen: async (p) => {
+                if (p.includes('o-da-ban')) {
+                    evSoldScans++
+                    return { x: 30, y: 30, px: 384, py: 216 }
+                }
+                return null
+            },
             tapItemOnScreen: async () => true,
             isStopped: () => false,
         }
-        await core.sellEventItems(evBatchDriver, 'event-ga', 3, false)
-        assert.strictEqual(evSells, 3, 'sellEventItems must sell all 3 cached sold slots')
-        assert.strictEqual(evShots, 1, `sellEventItems must take ONLY 1 screenshot for 3 cached slots, got ${evShots}`)
+        await core.sellEventItems(evLiveDriver, 'event-ga', 3, false)
+        assert.strictEqual(evSells, 3, 'sellEventItems must sell all 3 items')
+        assert.strictEqual(evSoldScans, 3, `sellEventItems must re-scan soldSlot per slot (3), got ${evSoldScans}`)
 
-        // Closed picker guard: if tapping a stale/swallowed slot doesn't open bando (chua-chon not found),
-        // sellItems MUST NOT tap sellOptions[1] (which sits directly over stall slot #1!), MUST invalidate slotQueue,
-        // and MUST re-scan WITHOUT zeroing items[0].value!
-        let guardShots = 0
+        // Closed picker guard: if tapping a slot doesn't open bando (chua-chon not found in tight chuachon ROI),
+        // sellItems MUST NOT tap sellOptions[1], MUST re-scan live WITHOUT zeroing items[0].value!
+        let guardSoldScans = 0
         let guardTabTaps = 0
         let guardChecks = 0
-        let guardTapCalls = 0
-        const guardFrame = await makeStallFrame([], [[320, 200], [520, 200]])
+        let guardSales = 0
+        const guardPosChecked = []
         const guardLogs = []
         const guardDriver = {
             width: 1280,
             height: 720,
             getGeometry: () => gBatch,
             syncWindowSize: () => {},
-            screenshot: async () => { guardShots++; return guardShots <= 2 ? guardFrame : frameEmpty },
             tap: async () => {},
             tapPx: async () => {},
             tapAnchor: async (r) => {
@@ -784,16 +797,20 @@ async function runMultiResTests() {
             actionPx: async () => {},
             press: async () => {},
             sleep: async () => {},
-            getCoordinateItemOnScreen: async () => null,
-            haveItemOnScreen: async (p) => {
+            getCoordinateItemOnScreen: async (p) => {
+                if (p.includes('o-da-ban')) { guardSoldScans++; return null }
+                if (p.includes('o-trong-ban') && guardSales < 2) return { x: 30, y: 30, px: 384, py: 216 }
+                return null
+            },
+            haveItemOnScreen: async (p, pos) => {
                 if (p.includes('chua-chon')) {
+                    guardPosChecked.push(pos)
                     guardChecks++
-                    // First 2 checks (initial tap + re-tap on slot #1) report closed picker; subsequent checks open cleanly
                     return guardChecks > 2
                 }
                 return true
             },
-            tapItemOnScreen: async () => { guardTapCalls++; return true },
+            tapItemOnScreen: async () => { guardSales++; return true },
             appendLog: (m) => guardLogs.push(m),
             isStopped: () => false,
         }
@@ -801,11 +818,12 @@ async function runMultiResTests() {
         const guardItems = [{ key: ProductKeys.vaiDo, value: 2 }]
         await core.sellItems(guardDriver, SellItemOptions.goods, guardItems, { value: 0 }, guardM2, false, false, true, true)
         assert.strictEqual(guardM2.value, 2, `Closed picker must NOT skip vai-do; expected 2 sold, got ${guardM2.value}`)
-        assert.strictEqual(guardTabTaps, 2, `Must NOT tap sellOptions[goods] while picker is closed; expected 2 taps (only for the 2 open sales), got ${guardTabTaps}`)
-        assert.strictEqual(guardShots, 2, `Expected 2 screenshots (initial + rescan after closed picker), got ${guardShots}`)
-        assert(guardLogs.some((m) => m.includes('không bấm tab')), 'Must log skipped tab tap when picker is closed')
+        assert.strictEqual(guardTabTaps, 2, `Must NOT tap sellOptions[goods] while picker is closed; expected 2 taps, got ${guardTabTaps}`)
+        assert.strictEqual(guardSoldScans, 3, `Expected 3 live soldSlot scans (1 failed + 2 sold), got ${guardSoldScans}`)
+        assert.ok(guardPosChecked.every((p) => p === 'chuachon'), `Expected tight 'chuachon' ROI, got ${JSON.stringify(guardPosChecked)}`)
+        assert(guardLogs.some((m) => m.includes('Bảng kho chưa mở')), 'Must log closed-picker recovery')
         invalidateTemplateCache()
-        console.log('  -> PASSED: Batch stall slot queue cache verified (1 screenshot/page, sold-first sorted order, cache cleared on swipe).\n')
+        console.log('  -> PASSED: Per-slot live re-scan & tight chuachon ROI guard verified.\n')
 
         // --- Test M10: makeItems image search (icons_prod + next/prev arrows + session cache) ---
         console.log('Test M10: makeItems recipe image search, false-positive guard & driver.makeRecipeCache...')

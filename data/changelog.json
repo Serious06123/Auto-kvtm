@@ -1,5 +1,15 @@
 [
     {
+        "version": "4.2.2",
+        "date": "2026-12-22",
+        "changes": [
+            "Bỏ cache slotQueue khi bán hàng (sellItems & sellEventItems): quay lại quét live ô đã bán (o-da-ban) rồi ô trống (o-trong-ban) trước mỗi ô để tránh bấm tọa độ cũ và nhận ngay ô vừa được mua.",
+            "Sửa lỗi nhận nhầm chua-chon.png trên ô quầy trống: bổ sung ROI riêng chuachon (FIXED_CENTER x: 295, y: -250, w: 130, h: 150) thay cho p2.",
+            "Hoàn trả 4 nhịp chờ lật trang ở phần sản xuất (makeItems / _findMakeRecipeSlot / _navigateMakePages) về 0.25s; giữ nguyên 0.3s và 0.8s sau nút BÁN ở phần bán hàng.",
+            "Hạ ngưỡng khớp ảnh mặc định (image.defaultMatchRate) từ 0.85 xuống 0.8 để ổn định hơn trên 1000x1000 và máy nén ảnh."
+        ]
+    },
+    {
         "version": "4.2.1",
         "date": "2026-12-21",
         "changes": [

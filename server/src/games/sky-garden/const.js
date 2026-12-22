@@ -300,6 +300,7 @@ const SlotPositions = {
     kc: 'kc',
     cam: 'cam',
     quayhang: 'quayhang',
+    chuachon: 'chuachon',
     batbo: 'batbo',
     sanxuat: 'sanxuat',
     xuongday: 'xuongday',

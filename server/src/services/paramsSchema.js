@@ -88,7 +88,7 @@ const params = [
     { key: 'game.clownSpinWait', group: 'game', label: 'Chờ vòng quay hề quay xong', default: 9, min: 1, max: 30, step: 0.5, unit: 's' },
 
     // ===== Nhận diện ảnh & Chạm =====
-    { key: 'image.defaultMatchRate', group: 'image', label: 'Ngưỡng khớp ảnh mặc định', default: 0.85, min: 0.5, max: 0.99, step: 0.01, unit: 'tỉ lệ', description: 'Giảm nếu tool hay không tìm thấy nút, tăng nếu bấm nhầm (mặc định 0.85 tối ưu cho đa độ phân giải).' },
+    { key: 'image.defaultMatchRate', group: 'image', label: 'Ngưỡng khớp ảnh mặc định', default: 0.8, min: 0.5, max: 0.99, step: 0.01, unit: 'tỉ lệ', description: 'Giảm nếu tool hay không tìm thấy nút, tăng nếu bấm nhầm (mặc định 0.8 tối ưu cho đa độ phân giải).' },
     { key: 'image.findRetry', group: 'image', label: 'Số lần chụp lại khi tìm ảnh', default: 2, min: 1, max: 10, step: 1, unit: 'lần' },
     { key: 'image.retryDelay', group: 'image', label: 'Nghỉ giữa các lần tìm ảnh', default: 0.1, min: 0, max: 2, step: 0.05, unit: 's' },
     { key: 'image.postTapDelay', group: 'image', label: 'Thời gian đệm sau khi chạm', default: 0.05, min: 0, max: 1, step: 0.01, unit: 's', description: 'Thời gian nghỉ ngắn sau mỗi lần chạm (tap) để chống trượt cảm ứng trên máy yếu.' },

@@ -23,6 +23,8 @@ const ROI_ANCHORS = {
     // Roadside stall (Quầy bán hàng) & item picker (Bán đồ)
     bando: { mode: AnchorMode.FIXED_CENTER, x: -630, y: -250, w: 565, h: 565 },
     quayhang: { mode: AnchorMode.FIXED_CENTER, x: -395, y: -230, w: 790, h: 520 },
+    // "chua-chon" placeholder lives at FIXED_CENTER (+356, -176); tight box excludes empty stall slots #2/#3
+    chuachon: { mode: AnchorMode.FIXED_CENTER, x: 295, y: -250, w: 130, h: 150 },
 
     // Ground floor chests (Rương báu - verified at y_from_bot=583 on 1280x720)
     moruong: { mode: AnchorMode.BOTTOM_CENTER, x: -380, y: 120, w: 460, h: 560 },

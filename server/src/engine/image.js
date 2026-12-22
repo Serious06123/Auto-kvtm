@@ -274,7 +274,7 @@ function resolveEffectiveThreshold(baseKey, explicitRate) {
     if (explicitRate !== null && explicitRate !== undefined && !isNaN(Number(explicitRate))) {
         return Number(explicitRate)
     }
-    const defaultRate = Number(P('image.defaultMatchRate')) || 0.85
+    const defaultRate = Number(P('image.defaultMatchRate')) || 0.8
     const cap = KEY_THRESHOLD_CAPS[baseKey]
     return cap !== undefined ? Math.min(defaultRate, cap) : defaultRate
 }
