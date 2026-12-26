@@ -5,14 +5,14 @@ const axios = require('axios')
 const { readJsonSafe } = require('./data')
 const { sendDiscord, sendTelegram } = require('./notify')
 const { ADBHelper, isValidDeviceId, sanitizeDeviceId } = require('../engine/adb')
-const { logErrMsg } = require('./log')
+const { logErrMsg, readTailLines, errFilePath, errPrevFilePath, appiumFilePath } = require('./log')
 
 const getFeedbackConfigFile = () =>
     process.env.FEEDBACK_CONFIG_FILE
         ? path.resolve(process.env.FEEDBACK_CONFIG_FILE)
         : path.resolve(__dirname, '../../../data/feedback_config.json')
 
-const getErrLogPath = () => path.resolve(__dirname, '../../../log/err.txt')
+const getErrLogPath = () => errFilePath
 const getPkgJsonPath = () => path.resolve(__dirname, '../../../package.json')
 
 const DEFAULT_RELAY_URL = 'https://auto-kvtm-feedback.kheau777.workers.dev'
@@ -84,14 +84,23 @@ function sanitizeSensitiveText(text) {
         .replace(/(botToken|telegramBotToken|webhookUrl|discordWebhookUrl|relayUrl)\s*=\s*[^\s&;]+/gi, '$1=[REDACTED]')
 }
 
-function readRecentErrLogs(maxLines = 25, errLogPath = getErrLogPath()) {
+function readRecentErrLogs(maxLines = 40, errLogPath = getErrLogPath(), options = {}) {
     try {
-        if (!fs.existsSync(errLogPath)) return ''
-        const raw = fs.readFileSync(errLogPath, 'utf8')
-        const lines = raw.split(/\r?\n/).filter((line) => line.trim() !== '')
-        if (lines.length === 0) return ''
-        const recent = lines.slice(-Math.max(1, maxLines)).join('\n')
-        return sanitizeSensitiveText(recent)
+        const sections = []
+        const mainTail = readTailLines(errLogPath, maxLines)
+        if (mainTail) {
+            sections.push(mainTail)
+        } else if (options.includePrev !== false && errLogPath === errFilePath) {
+            const prevTail = readTailLines(errPrevFilePath, Math.min(25, maxLines))
+            if (prevTail) sections.push(`[err.prev.txt]\n${prevTail}`)
+        }
+        if (options.includeAppium !== false && options.appiumLogPath !== false) {
+            const targetAppium = options.appiumLogPath || (errLogPath === errFilePath ? appiumFilePath : '')
+            const appiumTail = targetAppium ? readTailLines(targetAppium, 15) : ''
+            if (appiumTail) sections.push(`[appium.txt tail]\n${appiumTail}`)
+        }
+        if (sections.length === 0) return ''
+        return sanitizeSensitiveText(sections.join('\n\n'))
     } catch (err) {
         return ''
     }
@@ -162,7 +171,9 @@ function formatFeedbackMessage(valid, { version, platform, logs, screenshotError
         lines.push('', `(Lưu ý ảnh chụp: ${screenshotError})`)
     }
     if (logs) {
-        lines.push('', 'Log lỗi gần nhất:', logs.slice(-1000))
+        const header = lines.join('\n')
+        const budget = Math.max(400, 1940 - header.length - 25)
+        lines.push('', 'Log lỗi gần nhất:', logs.slice(-budget))
     }
     return lines.join('\n')
 }
@@ -219,7 +230,13 @@ async function submitFeedback(payload, options = {}) {
     const pkg = readJsonSafe(getPkgJsonPath(), { version: '0.0.0' })
     const version = pkg?.version || '0.0.0'
     const platform = `${os.platform()} ${os.release()}`
-    const logs = valid.includeLogs ? readRecentErrLogs(25, options.errLogPath) : ''
+    const logs = valid.includeLogs
+        ? readRecentErrLogs(40, options.errLogPath, {
+            appiumLogPath: options.appiumLogPath,
+            includePrev: options.includePrev,
+            includeAppium: options.includeAppium,
+        })
+        : ''
 
     let screenshotBuffer = null
     let screenshotError = ''

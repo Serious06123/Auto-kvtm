@@ -111,6 +111,40 @@ class ADBHelper {
         }))
     }
 
+    static getDeviceState = async (deviceId) => {
+        if (!isValidDeviceId(deviceId)) return 'invalid_id'
+        try {
+            const out = await runExecFileAsync(adbBin, ['-s', deviceId, 'get-state'], { timeout: 3000 })
+            return String(out || '').trim() || 'unknown'
+        } catch (err) {
+            const msg = String((err && (err.stderr || err.message)) || err || '').trim().replace(/\s+/g, ' ')
+            if (/not found/i.test(msg)) return 'not_found'
+            if (/offline/i.test(msg)) return 'offline'
+            if (/unauthorized/i.test(msg)) return 'unauthorized'
+            return msg ? `error:${msg.slice(0, 80)}` : 'unknown_error'
+        }
+    }
+
+    static getRuntimeDiag = async (deviceId) => {
+        const state = await ADBHelper.getDeviceState(deviceId)
+        if (state !== 'device') {
+            return { state, gamePid: '?', uia2Pid: '?' }
+        }
+        const readPid = async (pkg) => {
+            try {
+                const out = await runExecFileAsync(adbBin, ['-s', deviceId, 'shell', 'pidof', pkg], { timeout: 3000 })
+                return String(out || '').trim().replace(/\s+/g, ',') || 'dead'
+            } catch (_) {
+                return 'dead'
+            }
+        }
+        const [gamePid, uia2Pid] = await Promise.all([
+            readPid('vn.kvtm.js'),
+            readPid('io.appium.uiautomator2.server'),
+        ])
+        return { state, gamePid, uia2Pid }
+    }
+
     static screenCap = async (deviceId, outputPath) => {
         assertValidDeviceId(deviceId)
         const stdout = await runExecFileAsync(

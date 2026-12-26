@@ -67,6 +67,42 @@ class Driver {
         this.currentFloor = 0
         this.logicalFloor = 0
         this.actualFloor = 0
+        this.lastCommand = null
+    }
+
+    _trackCmd = async (name, detail, fn) => {
+        const cmd = {
+            name: String(name || 'cmd'),
+            detail: String(detail || '').slice(0, 80),
+            startedAt: Date.now(),
+            durationMs: null,
+            ok: null,
+            error: null,
+        }
+        this.lastCommand = cmd
+        try {
+            const res = await fn()
+            cmd.ok = true
+            return res
+        } catch (err) {
+            cmd.ok = false
+            cmd.error = String(err && err.message ? err.message : err).replace(/\s+/g, ' ').slice(0, 100)
+            throw err
+        } finally {
+            cmd.durationMs = Date.now() - cmd.startedAt
+        }
+    }
+
+    getLastCommandSummary = (now = Date.now()) => {
+        const cmd = this.lastCommand
+        if (!cmd) return 'none'
+        const label = cmd.detail ? `${cmd.name}(${cmd.detail})` : cmd.name
+        if (cmd.ok === null) {
+            return `${label} RUNNING ${Math.max(0, Math.round((now - cmd.startedAt) / 1000))}s`
+        }
+        const agoSec = Math.max(0, Math.round((now - (cmd.startedAt + (cmd.durationMs || 0))) / 1000))
+        if (cmd.ok) return `${label} OK ${cmd.durationMs}ms (${agoSec}s trước)`
+        return `${label} FAIL(${cmd.error}) ${cmd.durationMs}ms (${agoSec}s trước)`
     }
 
     startRecordingScreen = async () => {
@@ -96,7 +132,7 @@ class Driver {
     }
 
     setCurrentWindowSize = async () => {
-        const { width, height } = await this.driver.getWindowSize()
+        const { width, height } = await this._trackCmd('getWindowSize', '', () => this.driver.getWindowSize())
         this.syncWindowSize(width, height)
     }
 
@@ -143,7 +179,9 @@ class Driver {
         if (this.height > 0) {
             pointY = Math.max(0, Math.min(this.height - 1, pointY))
         }
-        await this.driver.executeScript('mobile:clickGesture', [{ x: pointX, y: pointY }])
+        await this._trackCmd('mobile:clickGesture', `${pointX},${pointY}`, () =>
+            this.driver.executeScript('mobile:clickGesture', [{ x: pointX, y: pointY }])
+        )
         await this._applyPostTapDelay()
     }
 
@@ -164,13 +202,15 @@ class Driver {
             pointY = Math.max(0, Math.min(this.height - 1, pointY))
         }
         const holdMs = Math.max(200, Math.round(Number(durationMs) || 3000))
-        await this.driver
-            .action('pointer', { parameters: { pointerType: 'touch' } })
-            .move({ duration: 0, x: pointX, y: pointY })
-            .down()
-            .pause(holdMs)
-            .up()
-            .perform()
+        await this._trackCmd('longPress', `${pointX},${pointY},${holdMs}ms`, () =>
+            this.driver
+                .action('pointer', { parameters: { pointerType: 'touch' } })
+                .move({ duration: 0, x: pointX, y: pointY })
+                .down()
+                .pause(holdMs)
+                .up()
+                .perform()
+        )
         await this._applyPostTapDelay()
     }
 
@@ -190,24 +230,32 @@ class Driver {
         if (this.height > 0) {
             pointY = Math.max(0, Math.min(this.height - 1, pointY))
         }
-        await this.driver.executeScript('mobile:clickGesture', [{ x: pointX, y: pointY }])
+        await this._trackCmd('mobile:clickGesture', `${pointX},${pointY}`, () =>
+            this.driver.executeScript('mobile:clickGesture', [{ x: pointX, y: pointY }])
+        )
         await this._applyPostTapDelay()
     }
 
     press = async (key) => {
-        await this.driver.executeScript('mobile:pressKey', [{ keycode: key }])
+        await this._trackCmd('mobile:pressKey', `key=${key}`, () =>
+            this.driver.executeScript('mobile:pressKey', [{ keycode: key }])
+        )
     }
 
     finish = async () => {
-        await this.driver.deleteSession()
+        await this._trackCmd('deleteSession', '', () => this.driver.deleteSession())
     }
 
     openApp = async (id) => {
-        await this.driver.executeScript('mobile:activateApp', [{ appId: id }])
+        await this._trackCmd('mobile:activateApp', String(id || ''), () =>
+            this.driver.executeScript('mobile:activateApp', [{ appId: id }])
+        )
     }
 
     closeApp = async (id) => {
-        await this.driver.executeScript('mobile:terminateApp', [{ appId: id, options: { timeout: 5000 } }])
+        await this._trackCmd('mobile:terminateApp', String(id || ''), () =>
+            this.driver.executeScript('mobile:terminateApp', [{ appId: id, options: { timeout: 5000 } }])
+        )
     }
 
     sleep = async (s, options = {}) => {
@@ -234,7 +282,7 @@ class Driver {
     }
 
     screenshot = async () => {
-        const base64 = await this.driver.takeScreenshot()
+        const base64 = await this._trackCmd('screenshot', '', () => this.driver.takeScreenshot())
         if (Base64Regex.test(base64)) {
             return Buffer.from(base64, 'base64')
         }
@@ -262,7 +310,7 @@ class Driver {
             actionChain = actionChain.pause(holdDur)
         }
         actionChain = actionChain.up()
-        await actionChain.perform()
+        await this._trackCmd('swipePx', `${sx},${sy}->${ex},${ey}/${moveDur}ms`, () => actionChain.perform())
     }
 
     swipe = async (pointA, pointB, direction, options = {}) => {
@@ -303,17 +351,19 @@ class Driver {
         const widthPx = this.width > 0 ? Math.min(this.width - leftPx, Math.max(1, pixelW)) : Math.max(1, pixelW)
         const heightPx = this.height > 0 ? Math.min(this.height - topPx, Math.max(1, pixelH)) : Math.max(1, pixelH)
 
-        await this.driver.executeScript('mobile:swipeGesture', [
-            {
-                left: leftPx,
-                top: topPx,
-                width: widthPx,
-                height: heightPx,
-                direction,
-                percent,
-                ...(speed > 0 ? { speed } : {}),
-            },
-        ])
+        await this._trackCmd('mobile:swipeGesture', `${direction}@${leftPx},${topPx},${widthPx}x${heightPx}`, () =>
+            this.driver.executeScript('mobile:swipeGesture', [
+                {
+                    left: leftPx,
+                    top: topPx,
+                    width: widthPx,
+                    height: heightPx,
+                    direction,
+                    percent,
+                    ...(speed > 0 ? { speed } : {}),
+                },
+            ])
+        )
     }
 
     actionPx = async (points) => {
@@ -371,7 +421,7 @@ class Driver {
             this.accumulatedDelay = 0
         }
 
-        await actionChain.perform()
+        await this._trackCmd('actionPx', `${validPoints.length}pts`, () => actionChain.perform())
     }
 
     action = async (points) => {
@@ -412,7 +462,7 @@ class Driver {
             this.accumulatedDelay = 0
         }
 
-        await actionChain.perform()
+        await this._trackCmd('action', `${validPoints.length}pts`, () => actionChain.perform())
     }
 
     haveItemOnScreen = async (itemFilePath, findPosition = null, rate = null) => {
@@ -497,6 +547,29 @@ const connectAppium = async (capabilities) => {
     return new Driver(driver, deviceId)
 }
 
+const SESSION_LOST_REGEX = /invalid session id|session not created|no such session|session is either terminated or not started|session terminated|ECONNREFUSED|ECONNRESET|socket hang up|EPIPE|ETIMEDOUT|instrumentation process is not running|cannot be proxied to UiAutomator2|Could not proxy command to the remote server|UiAutomator2 server/i
+
+const isSessionLostError = (err) => {
+    const msg = err && err.message ? err.message : String(err || '')
+    return SESSION_LOST_REGEX.test(msg)
+}
+
+const classifySessionError = (err, opts = {}) => {
+    if (opts.idleKilled) return 'idle_watchdog'
+    if (opts.driverMissing) return 'driver_missing'
+    const msg = err && err.message ? err.message : String(err || '')
+    if (/instrumentation process|cannot be proxied to UiAutomator2|Could not proxy command to the remote server|UiAutomator2 server/i.test(msg)) {
+        return 'uiautomator_crashed'
+    }
+    if (/ECONNREFUSED|ECONNRESET|socket hang up|EPIPE|ETIMEDOUT/i.test(msg)) {
+        return 'appium_unreachable'
+    }
+    if (/invalid session id|session not created|no such session|session is either terminated or not started|session terminated/i.test(msg)) {
+        return 'session_lost'
+    }
+    return 'script_error'
+}
+
 const KeyCode = { HOME: 3, BACK: 4 }
 
 const SwipeDirection = { UP: 'up', DOWN: 'down', LEFT: 'left', RIGHT: 'right' }
@@ -506,4 +579,7 @@ module.exports = {
     SwipeDirection,
     connectAppium,
     Driver,
+    SESSION_LOST_REGEX,
+    isSessionLostError,
+    classifySessionError,
 }

@@ -4,6 +4,7 @@
         "date": "2026-12-26",
         "changes": [
             "Sửa lỗi sản xuất vật phẩm (makeItems) tự lật sai trang từ lượt thứ 2 (ví dụ: Trà sấy → Cúc sấy): luôn chụp ảnh kiểm tra trang hiện tại trước (ưu tiên khớp ô gợi ý), chỉ lật trang khi chưa thấy đúng công thức; chụp kiểm chứng lại sau khi quay về trang đích (moveDelta != 0), chặn quét lặp trên máy xoay vòng 2/2, 3/3 (firstSig), đồng bộ lại geometry trước khi tính dropPt và xóa cache gợi ý trong openGame.",
+            "Nâng cấp Watchdog chống rớt phiên qua đêm & log chẩn đoán tối đa: tự reset bộ đếm phục hồi sau 15 phút chạy ổn định (không còn dừng oan sau 5 lần rớt rải rác), lặp kết nối lại kèm backoff 3s–30s (không để driver=null), bắt lỗi mất session khi openGame trong lúc khôi phục, không nuốt lỗi mất session trong core.js; thêm timestamp đầy đủ ngày giờ (YYYY-MM-DD HH:mm:ss.SSS), tự xoay vòng log 5 MB và giữ err.prev.txt khi khởi động lại, bắt unhandledRejection/uncaughtException, ghi vết lệnh Appium cuối (lastCmd + ms), RAM process/host, PID game & UiAutomator2, đuôi log/appium.txt và nới ngân sách log gửi kèm báo lỗi Discord.",
             "Đưa luồng bán hàng (_sellSelectedItem, sellItems, sellEventItems, _sell) về đúng logic 4.1.0: khôi phục activeOption, bỏ check chua-chon và retry tab trong luồng bán thường, trả các nhịp chờ bán hàng về 0.1s / 0.2s (vẫn giữ priceMaxedItems chỉ giữ + max giá 1 lần/món/lượt mở quầy khi bật tùy chọn max giá và giữ defaultMatchRate = 0.8)."
         ]
     },

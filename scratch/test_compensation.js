@@ -29,7 +29,15 @@ const { Driver } = require('../server/src/engine/webdriverio')
 const { isValidDeviceId, sanitizeDeviceId, parseWmSize } = require('../server/src/engine/adb')
 const { tapDevicePoint } = require('../server/src/api/device')
 const { findCoordinates, detectBugInROIs, testMatchCoordinates, invalidateTemplateCache, getTemplateCacheStats } = require('../server/src/engine/image')
-const { Runner, isSessionLostError } = require('../server/src/engine/runner')
+const {
+    Runner,
+    isSessionLostError,
+    classifySessionError,
+    maybeResetRecoveryCount,
+    getRecoveryBackoffMs,
+    formatSessionDiag,
+    WATCHDOG_STABLE_RESET_MS,
+} = require('../server/src/engine/runner')
 const { P, saveAll, resetAll } = require('../server/src/services/params')
 const { getProfiles, saveProfile, deleteProfile } = require('../server/src/services/profiles')
 const { getHealth } = require('../server/src/api/health')
@@ -774,8 +782,76 @@ async function runTests() {
         assert.strictEqual(P('watchdog.maxRecoveries'), 5)
 
         assert.strictEqual(isSessionLostError(new Error('invalid session id: abc')), true)
+        assert.strictEqual(isSessionLostError(new Error('A session is either terminated or not started')), true)
+        assert.strictEqual(isSessionLostError(new Error('Could not proxy command to the remote server')), true)
         assert.strictEqual(isSessionLostError(new Error('connect ECONNREFUSED 127.0.0.1:4723')), true)
+        assert.strictEqual(isSessionLostError(new Error('write EPIPE')), true)
+        assert.strictEqual(isSessionLostError(new Error('read ETIMEDOUT')), true)
         assert.strictEqual(isSessionLostError(new Error('normal script typo')), false)
+
+        assert.strictEqual(classifySessionError(new Error('invalid session id'), { idleKilled: true }), 'idle_watchdog')
+        assert.strictEqual(classifySessionError(new Error('x'), { driverMissing: true }), 'driver_missing')
+        assert.strictEqual(classifySessionError(new Error('instrumentation process is not running')), 'uiautomator_crashed')
+        assert.strictEqual(classifySessionError(new Error('connect ECONNREFUSED 127.0.0.1:4723')), 'appium_unreachable')
+        assert.strictEqual(classifySessionError(new Error('A session is either terminated or not started')), 'session_lost')
+        assert.strictEqual(classifySessionError(new Error('ReferenceError: foo')), 'script_error')
+
+        // Recovery counter resets ONLY after WATCHDOG_STABLE_RESET_MS of clean runtime
+        const recEntry = { recoveryCount: 4, lastRecoveryAt: 1000 }
+        assert.strictEqual(maybeResetRecoveryCount(recEntry, 1000 + WATCHDOG_STABLE_RESET_MS - 1), 0)
+        assert.strictEqual(recEntry.recoveryCount, 4)
+        assert.strictEqual(maybeResetRecoveryCount(recEntry, 1000 + WATCHDOG_STABLE_RESET_MS), 4)
+        assert.strictEqual(recEntry.recoveryCount, 0)
+        assert.strictEqual(recEntry.lastRecoveryAt, null)
+
+        assert.strictEqual(getRecoveryBackoffMs(1), 3000)
+        assert.strictEqual(getRecoveryBackoffMs(3), 9000)
+        assert.strictEqual(getRecoveryBackoffMs(20), 30000)
+
+        const diagStr = formatSessionDiag(
+            {
+                autoName: 'ban-vai-do',
+                loopIndex: 4,
+                lastStep: 'Đang bán hàng',
+                sessionId: 'abcdef12-3456-7890',
+                lastActivityAt: 1000,
+                startedAt: 1000,
+                consecutiveErrors: 1,
+                recoveryCount: 2,
+                totalRecoveries: 3,
+                idleKilledSession: true,
+                lastCmdSummary: 'screenshot OK 45ms',
+                driver: null,
+            },
+            100,
+            5,
+            61000,
+            { runtime: { state: 'device', gamePid: '1234', uia2Pid: 'dead' }, errType: 'idle_watchdog' }
+        )
+        for (const token of ['auto="ban-vai-do"', 'vòng=4/100', 'bước="Đang bán hàng"', 'session=abcdef12', 'idle=60s', 'uptime=1.0m', 'phụcHồi=2/5', 'tổngPhụcHồi=3', 'hostRam=', 'lastCmd="screenshot OK 45ms"', 'idleKilled=true', 'driver=null', 'adb=device', 'gamePid=1234', 'uia2Pid=dead', 'loại=idle_watchdog']) {
+            assert(diagStr.includes(token), `formatSessionDiag missing "${token}" in: ${diagStr}`)
+        }
+
+        // Driver command tracing (ok + fail)
+        const traceDrv = new Driver({
+            ...createMockDriver(),
+            takeScreenshot: async () => { throw new Error('invalid session id: gone') },
+        }, 'dev-trace')
+        let traceErr = null
+        try { await traceDrv.screenshot() } catch (e) { traceErr = e }
+        assert(traceErr && isSessionLostError(traceErr), 'screenshot must rethrow original error unchanged')
+        const traceSum = traceDrv.getLastCommandSummary()
+        assert(traceSum.includes('screenshot FAIL(invalid session id: gone)'), `Unexpected trace summary: ${traceSum}`)
+
+        // log.js readTailLines sanity
+        const { readTailLines } = require('../server/src/services/log')
+        const tailTmp = path.join(os.tmpdir(), `auto-kvtm-tail-${process.pid}-${Date.now()}.txt`)
+        try {
+            fs.writeFileSync(tailTmp, 'l1\nl2\nl3\nl4\nl5\n', 'utf8')
+            assert.strictEqual(readTailLines(tailTmp, 2), 'l4\nl5')
+        } finally {
+            if (fs.existsSync(tailTmp)) fs.unlinkSync(tailTmp)
+        }
 
         const events = []
         const onStat = (s) => events.push({ kind: 'status', s })

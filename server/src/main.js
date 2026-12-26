@@ -39,9 +39,23 @@ app.listen(port, host, async function () {
 writeDeviceData([])
 writeLogData([])
 
-// clear logs when server start
+// clear logs when server start (previous session rotated to *.prev.txt)
 clearErrMsg()
 clearInfoMsg()
+
+// capture unhandled crashes with full stack & RAM
+process.on('unhandledRejection', (reason) => {
+    const rssMB = Math.round(process.memoryUsage().rss / (1024 * 1024))
+    const detail = reason && reason.stack ? reason.stack : String(reason)
+    logErrMsg(`[UNHANDLED_REJECTION] ram=${rssMB}MB | ${detail}`)
+})
+process.on('uncaughtException', (err) => {
+    const rssMB = Math.round(process.memoryUsage().rss / (1024 * 1024))
+    const detail = err && err.stack ? err.stack : String(err)
+    logErrMsg(`[UNCAUGHT_EXCEPTION] ram=${rssMB}MB | ${detail}`)
+    console.error('[UNCAUGHT_EXCEPTION]', err)
+    process.exit(1)
+})
 
 // start background scheduler
 initScheduler()

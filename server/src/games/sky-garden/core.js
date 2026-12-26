@@ -1,4 +1,4 @@
-const { KeyCode, SwipeDirection } = require('../../engine/webdriverio')
+const { KeyCode, SwipeDirection, isSessionLostError } = require('../../engine/webdriverio')
 const { sanitizeDeviceId } = require('../../engine/adb')
 const { detectBugInROIs } = require('../../engine/image')
 const { createGeometry, createFloorEngine } = require('../../engine/geometry')
@@ -396,7 +396,8 @@ const goDownLast = async (driver) => {
         if (typeof driver.getCoordinateItemOnScreen === 'function') {
             xuongDayHit = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.goDownLast), SlotPositions.xuongday)
         }
-    } catch (_) {
+    } catch (err) {
+        if (isSessionLostError(err)) throw err
         xuongDayHit = null
     }
     if (xuongDayHit) {
@@ -965,7 +966,8 @@ const _findMakeRecipeSlot = async (driver, targetKey, absFloor = 0) => {
         try {
             const buf = await _captureScreenshotBuffer(driver)
             return buf ? await Jimp.read(buf) : null
-        } catch (_) {
+        } catch (err) {
+            if (isSessionLostError(err)) throw err
             return null
         }
     }
@@ -1985,6 +1987,7 @@ const readNumbersAndSave = async (driver, type, skipPrepare = false, keepOpen = 
 
         return parsedNumbers
     } catch (err) {
+        if (isSessionLostError(err)) throw err
         console.error(`Error in readNumbersAndSave for type ${type}:`, err)
         return '0'
     }
@@ -2882,7 +2885,8 @@ const parkFloatingOverlay = async (driver) => {
         await driver.sleep(0.4, { compensate: false })
         driver._foxParked = true
         return true
-    } catch (_) {
+    } catch (err) {
+        if (isSessionLostError(err)) throw err
         return false
     }
 }
