@@ -739,7 +739,7 @@ async function runMultiResTests() {
         assert.strictEqual(m2Batch.value, 3, `Expected 3 items sold via live re-scan, got ${m2Batch.value}`)
         assert.strictEqual(soldScans, 3, `Expected soldSlot re-scanned before every single sale (3), got ${soldScans}`)
         assert.strictEqual(emptyScans, 2, `Expected emptySellSlot scanned only when soldSlot is null (2), got ${emptyScans}`)
-        assert.strictEqual(goodsTabTaps, 3, `Expected goods tab re-selected on all 3 slots, got ${goodsTabTaps}`)
+        assert.strictEqual(goodsTabTaps, 1, `Expected 4.1.0 activeOption to tap goods tab ONCE for 3 same-category slots, got ${goodsTabTaps}`)
         assert.strictEqual(priceHolds.length, 1, `Expected max price hold ONCE per stall session, got ${priceHolds.length}`)
         assert.deepStrictEqual(tappedOrder, [
             '384,216',
@@ -776,15 +776,11 @@ async function runMultiResTests() {
         assert.strictEqual(evSells, 3, 'sellEventItems must sell all 3 items')
         assert.strictEqual(evSoldScans, 3, `sellEventItems must re-scan soldSlot per slot (3), got ${evSoldScans}`)
 
-        // Closed picker guard: if tapping a slot doesn't open bando (chua-chon not found in tight chuachon ROI),
-        // sellItems MUST NOT tap sellOptions[1], MUST re-scan live WITHOUT zeroing items[0].value!
-        let guardSoldScans = 0
-        let guardTabTaps = 0
-        let guardChecks = 0
-        let guardSales = 0
-        const guardPosChecked = []
-        const guardLogs = []
-        const guardDriver = {
+        // Confirm 4.1.0 flow skips chua-chon check during normal selling while switching activeOption on category change
+        let normChuaChonChecks = 0
+        const normTabs = []
+        let normSales = 0
+        const normDriver = {
             width: 1280,
             height: 720,
             getGeometry: () => gBatch,
@@ -792,38 +788,43 @@ async function runMultiResTests() {
             tap: async () => {},
             tapPx: async () => {},
             tapAnchor: async (r) => {
-                if (r === UI_ANCHORS.sellOptions[SellItemOptions.goods]) guardTabTaps++
+                const idx = UI_ANCHORS.sellOptions.indexOf(r)
+                if (idx >= 0) normTabs.push(idx)
             },
             actionPx: async () => {},
             press: async () => {},
             sleep: async () => {},
             getCoordinateItemOnScreen: async (p) => {
-                if (p.includes('o-da-ban')) { guardSoldScans++; return null }
-                if (p.includes('o-trong-ban') && guardSales < 2) return { x: 30, y: 30, px: 384, py: 216 }
+                if (p.includes('o-trong-ban') && normSales < 3) return { x: 30, y: 30, px: 384, py: 216 }
                 return null
             },
-            haveItemOnScreen: async (p, pos) => {
-                if (p.includes('chua-chon')) {
-                    guardPosChecked.push(pos)
-                    guardChecks++
-                    return guardChecks > 2
-                }
+            haveItemOnScreen: async (p) => {
+                if (p.includes('chua-chon')) normChuaChonChecks++
                 return true
             },
-            tapItemOnScreen: async () => { guardSales++; return true },
-            appendLog: (m) => guardLogs.push(m),
+            tapItemOnScreen: async () => { normSales++; return true },
             isStopped: () => false,
         }
-        const guardM2 = { value: 0 }
-        const guardItems = [{ key: ProductKeys.vaiDo, value: 2 }]
-        await core.sellItems(guardDriver, SellItemOptions.goods, guardItems, { value: 0 }, guardM2, false, false, true, true)
-        assert.strictEqual(guardM2.value, 2, `Closed picker must NOT skip vai-do; expected 2 sold, got ${guardM2.value}`)
-        assert.strictEqual(guardTabTaps, 2, `Must NOT tap sellOptions[goods] while picker is closed; expected 2 taps, got ${guardTabTaps}`)
-        assert.strictEqual(guardSoldScans, 3, `Expected 3 live soldSlot scans (1 failed + 2 sold), got ${guardSoldScans}`)
-        assert.ok(guardPosChecked.every((p) => p === 'chuachon'), `Expected tight 'chuachon' ROI, got ${JSON.stringify(guardPosChecked)}`)
-        assert(guardLogs.some((m) => m.includes('Bảng kho chưa mở')), 'Must log closed-picker recovery')
+        const normM2 = { value: 0 }
+        await core.sellItems(
+            normDriver,
+            SellItemOptions.tree,
+            [
+                { key: 'p-tra', value: 2 },
+                { key: ProductKeys.vaiDo, option: SellItemOptions.goods, value: 1 },
+            ],
+            { value: 0 },
+            normM2,
+            false,
+            false,
+            true,
+            true
+        )
+        assert.strictEqual(normM2.value, 3, `Expected 3 items sold in 4.1.0 flow, got ${normM2.value}`)
+        assert.strictEqual(normChuaChonChecks, 0, '4.1.0 normal sell flow must NOT block on chua-chon checks')
+        assert.deepStrictEqual(normTabs, [SellItemOptions.tree, SellItemOptions.goods], `Expected activeOption tab taps [tree, goods], got ${JSON.stringify(normTabs)}`)
         invalidateTemplateCache()
-        console.log('  -> PASSED: Per-slot live re-scan & tight chuachon ROI guard verified.\n')
+        console.log('  -> PASSED: 4.1.0 live re-scan, activeOption caching & chuachon ROI verified.\n')
 
         // --- Test M10: makeItems image search (icons_prod + next/prev arrows + session cache) ---
         console.log('Test M10: makeItems recipe image search, false-positive guard & driver.makeRecipeCache...')
@@ -893,10 +894,11 @@ async function runMultiResTests() {
             assert(staleHit && staleHit.slotIndex === 0 && staleHit.score >= 0.93, `Stale driver must still match hong-say on 1000x1000: ${JSON.stringify(staleHit)}`)
             assert.strictEqual(syncedSize, '1000x1000', 'Must sync driver window size from live screenshot')
 
-            // 10c. makeItems page sweep + driver.makeRecipeCache hit (0 screenshots on 2nd call)
+            // 10c. makeItems page sweep + live-verified cache hint (never blindly replays relative pageDelta)
             let curPage = 0
             let shots = 0
             let nextTaps = 0
+            let prevTaps = 0
             const drags = []
             const dCached = {
                 width: 1000,
@@ -910,7 +912,7 @@ async function runMultiResTests() {
                 tapPx: async () => {},
                 tapAnchor: async (r) => {
                     if (r === UI_ANCHORS.makeNextArrow) { nextTaps++; curPage = Math.min(2, curPage + 1) }
-                    else if (r === UI_ANCHORS.makePrevArrow) { curPage = Math.max(0, curPage - 1) }
+                    else if (r === UI_ANCHORS.makePrevArrow) { prevTaps++; curPage = Math.max(0, curPage - 1) }
                 },
                 press: async () => {},
                 sleep: async () => {},
@@ -919,20 +921,80 @@ async function runMultiResTests() {
                 haveItemOnScreen: async () => true,
                 isStopped: () => false,
             }
+            // Call 1: opens at page 0 -> flips +1 to page 1 (hat-dua-say)
             await core.makeItems(dCached, 1, 'hat-dua-say', 2, { value: 0 })
             assert.strictEqual(drags.length, 2, '1st makeItems must drag 2 items')
             assert.strictEqual(nextTaps, 1, '1st makeItems must turn 1 page forward to find hat-dua-say')
-            const shotsAfterFirst = shots
-            // 2nd call on same driver (reopened back at page 0): MUST hit cache with 0 new screenshots!
-            curPage = 0
+            assert.strictEqual(curPage, 1, '1st makeItems must land on page 1')
+
+            // Call 2: game remembers page 1 -> MUST verify live and drag with 0 arrow taps (Anne Doan regression!)
+            const shotsBefore2 = shots
             nextTaps = 0
+            prevTaps = 0
             drags.length = 0
             await core.makeItems(dCached, 1, 'hat-dua-say', 2, { value: 0 })
-            assert.strictEqual(shots, shotsAfterFirst, '2nd makeItems must use driver.makeRecipeCache (0 screenshots)')
-            assert.strictEqual(nextTaps, 1, 'Cached pageDelta=1 must tap makeNextArrow once')
-            assert.strictEqual(drags.length, 2, '2nd makeItems must drag 2 items from cached coordinate')
+            assert.strictEqual(shots, shotsBefore2 + 1, '2nd makeItems must take 1 verification screenshot')
+            assert.strictEqual(nextTaps, 0, '2nd makeItems must NOT blindly flip forward when already on target page')
+            assert.strictEqual(prevTaps, 0, '2nd makeItems must NOT flip backward when already on target page')
+            assert.strictEqual(curPage, 1, '2nd makeItems must stay on page 1')
+            assert.strictEqual(drags.length, 2, '2nd makeItems must drag 2 items from verified live slot')
+
+            // Call 3: panel reset back to page 0 -> MUST still sweep forward and find hat-dua-say on page 1
+            curPage = 0
+            nextTaps = 0
+            prevTaps = 0
+            drags.length = 0
+            await core.makeItems(dCached, 1, 'hat-dua-say', 2, { value: 0 })
+            assert.strictEqual(nextTaps, 1, 'When reset to page 0, makeItems must sweep forward 1 page')
+            assert.strictEqual(curPage, 1, '3rd makeItems must land back on page 1')
+            assert.strictEqual(drags.length, 2, '3rd makeItems must drag 2 items')
+
+            // 10d. Carousel wrap guard (1/3 -> 2/3 -> 3/3 -> 1/3) must stop after full circle without double-sweeping prev
+            const pageA = await new Jimp(1000, 1000, 0x224466ff).getBufferAsync(Jimp.MIME_PNG)
+            const pageB = await new Jimp(1000, 1000, 0x44aa22ff).getBufferAsync(Jimp.MIME_PNG)
+            const pageC = await new Jimp(1000, 1000, 0xaa3388ff).getBufferAsync(Jimp.MIME_PNG)
+            const wrapPages = [pageA, pageB, pageC]
+            let wrapIdx = 0
+            let wrapNext = 0
+            let wrapPrev = 0
+            const dWrap = {
+                width: 1000,
+                height: 1000,
+                getGeometry: () => gMach1000,
+                screenshot: async () => wrapPages[wrapIdx],
+                tapAnchor: async (r) => {
+                    if (r === UI_ANCHORS.makeNextArrow) { wrapNext++; wrapIdx = (wrapIdx + 1) % 3 }
+                    else if (r === UI_ANCHORS.makePrevArrow) { wrapPrev++; wrapIdx = (wrapIdx + 2) % 3 }
+                },
+                sleep: async () => {},
+                isStopped: () => false,
+            }
+            const wrapMiss = await core._findMakeRecipeSlot(dWrap, 'tra-say', 0)
+            assert.strictEqual(wrapMiss, null, 'Missing recipe on wrapping carousel must return null')
+            assert.strictEqual(wrapNext, 3, `Wrap carousel must stop after returning to opening page (3 next taps), got ${wrapNext}`)
+            assert.strictEqual(wrapPrev, 0, `Wrap carousel must NOT sweep backward after seeing all pages, got ${wrapPrev}`)
+
+            // Also verify 2/2 wrapping carousel stops after 2 taps
+            let wrap2Idx = 0
+            let wrap2Next = 0
+            let wrap2Prev = 0
+            const dWrap2 = {
+                width: 1000,
+                height: 1000,
+                getGeometry: () => gMach1000,
+                screenshot: async () => (wrap2Idx === 0 ? pageA : pageB),
+                tapAnchor: async (r) => {
+                    if (r === UI_ANCHORS.makeNextArrow) { wrap2Next++; wrap2Idx = (wrap2Idx + 1) % 2 }
+                    else if (r === UI_ANCHORS.makePrevArrow) { wrap2Prev++; wrap2Idx = (wrap2Idx + 1) % 2 }
+                },
+                sleep: async () => {},
+                isStopped: () => false,
+            }
+            assert.strictEqual(await core._findMakeRecipeSlot(dWrap2, 'tra-say', 0), null)
+            assert.strictEqual(wrap2Next, 2, `2/2 wrap carousel must stop after 2 next taps, got ${wrap2Next}`)
+            assert.strictEqual(wrap2Prev, 0, `2/2 wrap carousel must NOT sweep backward, got ${wrap2Prev}`)
         }
-        console.log('  -> PASSED: makeItems image search (5/5 live), purple-bag guard, early arrow stop, and session cache verified.\n')
+        console.log('  -> PASSED: makeItems image search (5/5 live), purple-bag guard, wrap guard, and live-verified cache verified.\n')
 
         console.log('====================================================')
         console.log('ALL MULTI-RESOLUTION GATE 0 TESTS PASSED SUCCESSFULLY!')
