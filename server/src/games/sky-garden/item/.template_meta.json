@@ -299,10 +299,12 @@
       "sha256": "aaf1cbf5cd2e2a1ca3b25cf1dd99d24ba323accddea716d374eaea714cc0e648"
     },
     "full-kho.png": {
-      "source": "klickr_templates_720",
-      "width": 114,
-      "height": 69,
-      "sha256": "1da5dd4499aa35d3a4a30a1eed6883fea4725241c9533e29d8b627144a5f7a65"
+      "source": "live_fullkho_title_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 187,
+      "origHeight": 37,
+      "width": 239,
+      "height": 47,
+      "sha256": "1131ab08169114343354d137e3be9392cc2324b1575f4b5eb98b88e8cffac69b"
     },
     "gach.png": {
       "source": "pc_backup_scaled_1.28x_lanczos",
@@ -1467,5 +1469,5 @@
       "sha256": "2cde2b6e7392245d97b9a6c3f7b487a168495f80699b4888fbf3c1ed3e1d7011"
     }
   },
-  "updatedAt": "2026-12-29T17:59:57.492Z"
+  "updatedAt": "2026-12-29T18:14:45.377Z"
 }

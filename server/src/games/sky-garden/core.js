@@ -1,6 +1,6 @@
 const { KeyCode, SwipeDirection, isSessionLostError } = require('../../engine/webdriverio')
 const { sanitizeDeviceId } = require('../../engine/adb')
-const { detectBugInROIs } = require('../../engine/image')
+const { detectBugInROIs, findCoordinates } = require('../../engine/image')
 const { createGeometry, createFloorEngine } = require('../../engine/geometry')
 const { getRoiAnchor, getUiAnchors, getTruckSlotSpecs, getAirshipSlotSpecs, getOwlDetailRect, getAirshipShelfRect } = require('./anchors')
 const tradeCoordinator = require('../../engine/tradeCoordinator')
@@ -1154,18 +1154,44 @@ const makeItems = async (driver, floor = 1, slot = 0, number = 1, mutex, itemKey
     }
 
     let count = 0
+    const _checkFullKhoNow = async () => {
+        const fullKhoPath = _getItemPath(ItemKeys.fullkho)
+        if (typeof driver.screenshot === 'function') {
+            const shot = await driver.screenshot()
+            const hits = await findCoordinates(shot, fullKhoPath, SlotPositions.fullkho)
+            return hits.length > 0
+        }
+        if (typeof driver.haveItemOnScreen === 'function') {
+            return await driver.haveItemOnScreen(fullKhoPath, SlotPositions.fullkho)
+        }
+        return false
+    }
+
     let emptySlotCoord = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptyProductionSlot), SlotPositions.sanxuat)
+    if (!emptySlotCoord && await _checkFullKhoNow()) {
+        driver.appendLog?.('[Sản xuất] Phát hiện KHO QUÁ TẢI RỒI! → bật mutex chuyển sang bán hàng.')
+        mutex.value = 1
+        await backToGame(driver)
+        return
+    }
     while (!emptySlotCoord) {
         await _tapPx(driver, machinePt.x, machinePt.y)
         await driver.sleep(P('make.collectDelay'), { compensate: false })
         emptySlotCoord = await driver.getCoordinateItemOnScreen(_getItemPath(ItemKeys.emptyProductionSlot), SlotPositions.sanxuat)
         if (emptySlotCoord) break
         count++
+        if (count <= P('make.maxRetry') && count % 2 === 1 && await _checkFullKhoNow()) {
+            driver.appendLog?.('[Sản xuất] Phát hiện KHO QUÁ TẢI RỒI! → bật mutex chuyển sang bán hàng.')
+            mutex.value = 1
+            await backToGame(driver)
+            break
+        }
         if (count > P('make.maxRetry')) {
             await backToGame(driver)
             await _tapPx(driver, machinePt.x, machinePt.y)
             await driver.sleep(1, { compensate: false })
             if (await driver.haveItemOnScreen(_getItemPath(ItemKeys.fullkho), SlotPositions.fullkho)) {
+                driver.appendLog?.('[Sản xuất] Phát hiện KHO QUÁ TẢI RỒI! → bật mutex chuyển sang bán hàng.')
                 mutex.value = 1
                 await backToGame(driver)
                 break

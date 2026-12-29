@@ -7,6 +7,7 @@
             "Bổ sung 60 ảnh mẫu thành phẩm chuẩn 1.0x vào item/ và khai báo đầy đủ 60 key tương ứng trong ProductKeys (const.js) để chọn trực tiếp trên Web UI (bao gồm ngọc, vải, túi hương, tinh dầu, trà, đồ sấy, nước ép/sinh tố, nước hoa, bó hoa, trang phục/phụ kiện, đom đóm, bọ rùa).",
             "Tích hợp tìm kiếm thông minh (showSearch, không phân biệt hoa/thường hay dấu gạch/cách) cho toàn bộ dropdown chọn vật phẩm, cây trồng, công thức sản xuất và loại bọ trong CreateAutoModal và VisualLogicEditor.",
             "Sửa lỗi findTreeOnScreen dễ bấm nhầm cây ở khay hạt giống (khóa ngưỡng tối thiểu 0.85 khi tìm cây) và sửa lỗi ReferenceError: frequency is not defined trong khối finally của runner.js khi dừng/kết thúc phiên chạy.",
+            "Cập nhật ảnh full-kho.png sang tiêu đề \"KHO QUÁ TẢI RỒI!\" chuẩn Gate 0 1.0x (239x47) và bổ sung kiểm tra đầy kho sớm trong makeItems để bật mutex chuyển sang bán hàng ngay lập tức thay vì chờ hết 10 vòng retry.",
             "LƯU Ý: Nếu auto của bạn đang chạy ổn thì không cần update. Nếu update xong chạy lỗi, hãy tải lại bản mới nhất trực tiếp trên GitHub."
         ]
     },
