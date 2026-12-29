@@ -5,6 +5,21 @@ import { DeleteOutlined, EditOutlined, ArrowUpOutlined, ArrowDownOutlined, PlusO
 const { Option } = Select
 const { Text } = Typography
 
+const normalizeSearchText = (val) => String(val ?? '').toLowerCase().replace(/[-\s_]/g, '')
+const filterOptionSmart = (input, option) => {
+    const q = normalizeSearchText(input)
+    if (!q) return true
+    const raw = String(input ?? '').toLowerCase()
+    const val = String(option?.value ?? '')
+    const label = String(option?.children ?? '')
+    return (
+        val.toLowerCase().includes(raw) ||
+        label.toLowerCase().includes(raw) ||
+        normalizeSearchText(val).includes(q) ||
+        normalizeSearchText(label).includes(q)
+    )
+}
+
 // Regex definitions for parsing
 const REGEX = {
     goUp: /await\s+core\.goUp\(\s*driver\s*,\s*(\d+)\s*\);?/,
@@ -339,10 +354,10 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                             <Select
                                 allowClear
                                 showSearch
-                                placeholder="Để trống = dùng ô số"
+                                placeholder="Tìm vật phẩm (trống = ô số)"
                                 value={tempParams.itemKey || undefined}
                                 onChange={v => setP('itemKey', v || '')}
-                                optionFilterProp="children"
+                                filterOption={filterOptionSmart}
                             >
                                 {recipeOptions.map(k => <Option key={k} value={k}>{k}</Option>)}
                             </Select>
@@ -370,7 +385,13 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                     <Row gutter={16}>
                         <Col span={8}>
                             <Form.Item label="Tree">
-                                <Select value={tempParams.treeKey} onChange={v => setP('treeKey', v)} showSearch>
+                                <Select
+                                    value={tempParams.treeKey}
+                                    onChange={v => setP('treeKey', v)}
+                                    showSearch
+                                    placeholder="Tìm cây..."
+                                    filterOption={filterOptionSmart}
+                                >
                                     {Object.keys(metadata?.consts?.TreeKeys || {}).map(k => <Option key={k} value={k}>{k}</Option>)}
                                 </Select>
                             </Form.Item>
@@ -418,7 +439,14 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                             <Row key={idx} gutter={8} style={{ marginBottom: 8 }} align="middle">
                                 <Col span={2}><Text strong style={{ color: '#999' }}>#{idx + 1}</Text></Col>
                                 <Col span={11}>
-                                    <Select value={it.bugKey} onChange={v => updateBug(idx, 'bugKey', v)} style={{ width: '100%' }}>
+                                    <Select
+                                        value={it.bugKey}
+                                        onChange={v => updateBug(idx, 'bugKey', v)}
+                                        showSearch
+                                        placeholder="Tìm loại bọ..."
+                                        style={{ width: '100%' }}
+                                        filterOption={filterOptionSmart}
+                                    >
                                         {Object.keys(metadata?.consts?.BugKeys || {}).map(k => <Option key={k} value={k}>{k}</Option>)}
                                     </Select>
                                 </Col>
@@ -495,7 +523,14 @@ const VisualLogicEditor = ({ value, onChange, metadata, inputFunc, inputParams, 
                             <Row key={idx} gutter={8} style={{ marginBottom: 8 }} align="middle">
                                 <Col span={2}><Text strong style={{ color: '#999' }}>#{idx + 1}</Text></Col>
                                 <Col span={11}>
-                                    <Select value={it.itemKey} onChange={v => updateItem(idx, 'itemKey', v)} showSearch style={{ width: '100%' }} placeholder="Chọn món">
+                                    <Select
+                                        value={it.itemKey}
+                                        onChange={v => updateItem(idx, 'itemKey', v)}
+                                        showSearch
+                                        style={{ width: '100%' }}
+                                        placeholder="Tìm vật phẩm..."
+                                        filterOption={filterOptionSmart}
+                                    >
                                         {Object.keys(getKeys()).map(k => <Option key={k} value={k}>{k}</Option>)}
                                     </Select>
                                 </Col>

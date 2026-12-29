@@ -391,10 +391,12 @@
       "sha256": "8b3a630665cf7edbff756848d1ef18e27c17a7b2a93a4e7609edb4f1f0ee2045"
     },
     "hat-dua-say.png": {
-      "source": "klickr_templates_720",
-      "width": 77,
-      "height": 69,
-      "sha256": "bcf4659ea94d6bf4713e2c84936fd9c8ff871a8be4d20d32c27545b8e43e5348"
+      "source": "warehouse_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "da624298dd053e76fdcbe6e4bfc932f7603cba9c4563819605bd83c3e9c15c01"
     },
     "hong-say.png": {
       "source": "klickr_templates_720",
@@ -403,28 +405,36 @@
       "sha256": "e3f8374bb1d32deb6a591eb3d25c7fc6362d539f8ffbde837c27029b60421e38"
     },
     "k3-da.png": {
-      "source": "klickr_templates_720",
-      "width": 77,
-      "height": 51,
-      "sha256": "fa33e81fc01c16a90a5a5f3250ccb89a05f9c13ca855aa292899242cb5cd287e"
+      "source": "warehouse_other_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "8fcb5a7f3d70577722ad2caa10368f583e6370d445214009c179f7c38c09d86a"
     },
     "k3-dinh.png": {
-      "source": "klickr_templates_720",
+      "source": "warehouse_other_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
       "width": 67,
-      "height": 49,
-      "sha256": "112517eac591c1c1e468dc397b8f3b02d23fc91621f589aee150ad14a2ae1f45"
+      "height": 58,
+      "sha256": "fb45778c4b11887a2b7088f1e0a481d80fa95d1558ca475793cc7a3f4f9a7b5d"
     },
     "k3-gach.png": {
-      "source": "klickr_templates_720",
-      "width": 73,
-      "height": 60,
-      "sha256": "aae25464cba8be71ad57cbe2a09e4feffdad8a06b88a035e3bbcdeece5cbdffa"
+      "source": "warehouse_other_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "f8e57a9bb22ae13db097dfc704c76bebb8d546e5ccc78ccdc1de57c1f45c2b0f"
     },
     "k3-go.png": {
-      "source": "klickr_templates_720",
-      "width": 61,
-      "height": 55,
-      "sha256": "93e5ac793350b33d2ce26bfd55200310a280f4694894c63b336dfb492362a7b1"
+      "source": "warehouse_other_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "2fae9dd1ef6b8006aa0ac17d2299ed4464f754414d481514d1593421465419c8"
     },
     "k3-keo-dan-may.png": {
       "source": "klickr_templates_720",
@@ -445,16 +455,20 @@
       "sha256": "ed69877b49a8bb367061bdd7398987f039a6797f455fb1a433b89b0fd84e7bca"
     },
     "k3-son-do.png": {
-      "source": "klickr_templates_720",
-      "width": 83,
+      "source": "warehouse_other_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
       "height": 58,
-      "sha256": "f970f1cf0b5742d5b8a250c6c86088bdf981d742535680a03966651631611c94"
+      "sha256": "905d0867972a404d46668f7b8773d19fcfa70179cc8100280affcd42331b4f28"
     },
     "k3-son-vang.png": {
-      "source": "klickr_templates_720",
-      "width": 72,
-      "height": 49,
-      "sha256": "af5dfc386b58a100e611f9ddbe7f64ae554c8db8c646f02801ccb37ab747c39b"
+      "source": "warehouse_other_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "f8b37cd5b640f1d47ca9dfe983d909e2988a39630989ed25e5c0e23e4cd799e0"
     },
     "k3-vot-trang.png": {
       "source": "klickr_templates_720",
@@ -483,28 +497,36 @@
       "sha256": "bf5cd9020aafe26f86aad540fbe244039030d4733ac8025e0c343ad7afaa18b0"
     },
     "m-thoi-bac.png": {
-      "source": "klickr_templates_720",
-      "width": 76,
+      "source": "warehouse_mineral_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
       "height": 58,
-      "sha256": "b55dbff1611eff24bd8f28f7b5e48f32f8c40e11ce65559bf9e437e061b37c78"
+      "sha256": "4929d5fd274e2814a8dfb9079c06b7eb71f6df14006f3480dcec6f9a52a5bd98"
     },
     "m-thoi-bach-kim.png": {
-      "source": "klickr_templates_720",
-      "width": 70,
-      "height": 50,
-      "sha256": "210623f93048f27459b4dc86448216ba74ce14db7bf30794533517f737257cfc"
+      "source": "warehouse_mineral_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "ccc4330a10612fa02dea41b8be7de0d30663d9fc3dd12e04ed50d9457814bc67"
     },
     "m-thoi-dong.png": {
-      "source": "klickr_templates_720",
-      "width": 72,
-      "height": 59,
-      "sha256": "53af5bbe7a601b163e5b63143c81937dcb993d04252174a7ddd27342dc4467a3"
+      "source": "warehouse_mineral_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "7f61df424acc61392e3217dab7620d3722501fd91c1ab5c89dee28e5900f3a63"
     },
     "m-thoi-vang.png": {
-      "source": "klickr_templates_720",
+      "source": "warehouse_mineral_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
       "width": 67,
-      "height": 63,
-      "sha256": "7e97076ff650a25d5b4563d356957df514114212c7658a1e2b54d0feb4ae10ea"
+      "height": 58,
+      "sha256": "40571242b2de76567abe0b0ba64ab3573250416cb89f648e4f1f77d35578c696"
     },
     "mit-say.png": {
       "source": "klickr_templates_720",
@@ -543,16 +565,20 @@
       "sha256": "5099b006635cf5a46459e90d35970962f7b72d658af695a97d06b97e9f205d6d"
     },
     "nuoc-hoa-hoa-hong.png": {
-      "source": "klickr_templates_720",
-      "width": 86,
-      "height": 73,
-      "sha256": "664369366e917414e7dcacd4b351404604e9bf86abbcca2ddda97289c728052f"
+      "source": "warehouse_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "218dcdd6722a3cfa86315af8509667fb96edf43d24429594cf4155c58b0481b1"
     },
     "nuoc-hoa-huong-tao.png": {
-      "source": "klickr_templates_720",
-      "width": 49,
-      "height": 55,
-      "sha256": "fcdae5d0fc2c2099901898852dfc8e72c13a8d89998252e3f66c3b2edae2fa8c"
+      "source": "warehouse_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "25764e864f5af921a216397289b936bf1c37f0b1cd26ce7e0122390049c68d05"
     },
     "nuoc-mit.png": {
       "source": "klickr_templates_720",
@@ -561,10 +587,12 @@
       "sha256": "5428af9d7dcd1ca826f10b4bb7beba18f6fca201e01c1fb7cdf4de2791feded5"
     },
     "nuoc-tao.png": {
-      "source": "klickr_templates_720",
-      "width": 95,
-      "height": 82,
-      "sha256": "1d4177fd1262f8db9f6af66fe5249a4f101941ae5f3a26d24260977e5c290c37"
+      "source": "warehouse_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "a5300590375fc0dc8235875ff61f37897dbf2e7f50ee73a5227d0ed5172e596d"
     },
     "nuoc-tuyet.png": {
       "source": "klickr_templates_720",
@@ -609,16 +637,20 @@
       "sha256": "edfe9898475db0dec28448cfdd7815e1a91f36f1dcadad0997c8d79b1591627f"
     },
     "p-bi.png": {
-      "source": "klickr_templates_720",
-      "width": 79,
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
       "height": 58,
-      "sha256": "2353634b2bcde5cc1b5c525fff56a3c90a2ce11f7c1b1afec80bb717ef1a8ae7"
+      "sha256": "51dd0628d944ab329fb54e4d16ff21413f3dc43e45aa613d105b094edcf57b3b"
     },
     "p-bong.png": {
-      "source": "klickr_templates_720",
-      "width": 82,
-      "height": 63,
-      "sha256": "437100177654d9c0bd41bfd8c7284742e6ddfdbb9f5955293d300bf32230cb05"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "9f17e87d0fe78c471e763f6d092b700fa637c5f93c7f109ae9610fe22b945d21"
     },
     "p-buom.png": {
       "source": "pc_backup_scaled_1.28x_lanczos",
@@ -629,10 +661,12 @@
       "sha256": "346fb1f382bb79b770b039de71b2646354feb7b65f9e051f7c89fea4fcabe672"
     },
     "p-chanh.png": {
-      "source": "klickr_templates_720",
-      "width": 68,
-      "height": 54,
-      "sha256": "eb26b1c416112711c4f09cf6f85dc9be8beadff10781dc832bc4be55ce56bd85"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "950d415769c39a37826d5e5f57874594298a2b36c8e7ed30580578fc1ecdcd96"
     },
     "p-chuon-chuon.png": {
       "source": "pc_backup_scaled_1.28x_lanczos",
@@ -643,70 +677,92 @@
       "sha256": "33a6f0aa147088b204ac7f881265238d325fc20be6fdedea40e7aac2ca12da21"
     },
     "p-cuc.png": {
-      "source": "klickr_templates_720",
-      "width": 63,
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
       "height": 58,
-      "sha256": "f58753366161b1736ef3bb0b75c213cf967eea322c9b762e6a30aadf40de1804"
+      "sha256": "a3a2eaa19e55225ecf7019360c8e7014938f901f09b960d09f8874ad70455c3f"
     },
     "p-dau.png": {
-      "source": "klickr_templates_720",
-      "width": 77,
-      "height": 59,
-      "sha256": "edd84bcad74ae86be62ae8a0fa1053e1a1a6e557072328792f99b4d12a89281f"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "cd64d318af5344b88d96426e799a8daf5884b44ce0b2e47badb4cd208213adce"
     },
     "p-dua-hau.png": {
-      "source": "klickr_templates_720",
-      "width": 61,
-      "height": 60,
-      "sha256": "502bfb8ba1d36d2c74b231e4606fecce462efa5ea92b1d40dc75ae6b4e2f3f46"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "4e722ad773d60159d123f49f0dbd5d98ca0f04cf21957e24b2894dae50ae0d9e"
     },
     "p-dua.png": {
-      "source": "klickr_templates_720",
-      "width": 68,
-      "height": 59,
-      "sha256": "698f16cc54d454c88adb2ff059ba9e103ccac4239880f7dc8f8fb4f10b0312a9"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "fa6432a1e0d1783b05eecef0d42b82016e5b3956aa89b8d344f00adda1b9b46a"
     },
     "p-duas.png": {
-      "source": "klickr_templates_720",
-      "width": 77,
-      "height": 63,
-      "sha256": "fd276590c9258ab9be1e06b8d46242ef0447061b0f8fe35b7534ba34e3ec2cb6"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "d29cf3e87262616e0dfb485440d8d0bb7633704ee616e11fa9be4ce4074ca529"
     },
     "p-hong.png": {
-      "source": "klickr_templates_720",
-      "width": 79,
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
       "height": 58,
-      "sha256": "72f8bee93e61811beaed816de5a61fd397fc18bb79259c0a4bef5eeca1f7cb96"
+      "sha256": "72fc71540bf1d8a921135424584f546492bc65ae350dd244a828d5b1cce25ed4"
     },
     "p-huong-duong.png": {
-      "source": "klickr_templates_720",
-      "width": 84,
-      "height": 63,
-      "sha256": "a4d164b218c2b69c09ddb291a830e0b54972fa1edcde879f090c4bbba5aeea3c"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "7526c07411e3262355de9fbee60d41ea5131240f155d7f2185448a5823bda530"
     },
     "p-lai.png": {
-      "source": "klickr_templates_720",
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
       "width": 67,
-      "height": 63,
-      "sha256": "995cc39584a82fc87740e140a21c7961ad99cd3132eff2446348227c1a10c79c"
+      "height": 58,
+      "sha256": "dceb9dc1392e348d02ef538339fddc3f2d834c9659879f5db812810904e32d7c"
     },
     "p-mit.png": {
-      "source": "klickr_templates_720",
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
       "width": 67,
       "height": 58,
-      "sha256": "71d95f6486b379d33960522ae72c42f3fa07c71ab2e53274d50729455bf3bf79"
+      "sha256": "77b93ca9d7c364758617c53c2e6177bb2e1265ccc677c8e35b9f80ac1e285505"
     },
     "p-nho.png": {
-      "source": "klickr_templates_720",
-      "width": 79,
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
       "height": 58,
-      "sha256": "f4a7efa49329e41e9ec5ef30cb1931badf3c524969d42c1d84be5fd8c0d06545"
+      "sha256": "2e32bd94da797a6a67293490a116ea5bde1b1c4a4f6d0b4123c4160c1e7af39c"
     },
     "p-oai-huong.png": {
-      "source": "klickr_templates_720",
-      "width": 81,
-      "height": 54,
-      "sha256": "22ee9be29fdaafd94355dfff0ac694c9e61b00b7121c722b47863fa7b970386c"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "ac7e9025256b5715f571ee53f386b9e178eb25bf30ec6bf5867b19cf73f5fa87"
     },
     "p-ong.png": {
       "source": "pc_backup_scaled_1.28x_lanczos",
@@ -717,42 +773,52 @@
       "sha256": "600cee8e341217da7f963d2b9b507cc86282e34171f403f49663d201db3ff4ad"
     },
     "p-sen.png": {
-      "source": "klickr_templates_720",
-      "width": 76,
-      "height": 52,
-      "sha256": "f8f530168d20c3a28f70a8389595a880d79cc3cb3d6ad82abaf05e1863141068"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "2ad6d9af8b1e98f7fc1b5b9190e23dbe20f00c1704e67f7d8999cbdc67ad6d71"
     },
     "p-tao.png": {
-      "source": "klickr_templates_720",
-      "width": 63,
-      "height": 61,
-      "sha256": "77d270826a43ea0df1f42f4571f88f2cac956968d31b90b5a69a38cafef63859"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "7a437e2b8a5d1650a59e7f6e6abe7bdcea2051664baf9931ea457e9440bfd648"
     },
     "p-tra.png": {
-      "source": "klickr_templates_720",
-      "width": 79,
-      "height": 59,
-      "sha256": "773574c3c8238801417c5784844254c314de22be98fe9bfca7e51c730242496f"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "72149e34114f030da9ff78167e6e6e31cb8bfdd6dc17224bc53995acf0a5beb2"
     },
     "p-tuyet.png": {
-      "source": "klickr_templates_720",
-      "width": 76,
-      "height": 63,
-      "sha256": "702b7b2e3993fcc079530f72081aef15ed8d6dc1ef559eaa9dbd41c0ec68eeec"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "a1d5903a0026af6eea6e2b8883b4f222fa8385e65f37ebcb950fadb3fdb03a5f"
     },
     "p-viet-quat.png": {
-      "source": "klickr_templates_720",
-      "width": 77,
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
       "height": 58,
-      "sha256": "4449caee6c3f1a8542d952fe1cef11d6e82ef3ebd6576186058a59c5babd0300"
+      "sha256": "7adf66f881f6efb68725ff2ab634779fa9cd284211ecfa1743007395198c6d0f"
     },
     "p-xoai.png": {
-      "source": "pc_backup_scaled_1.28x_lanczos",
-      "origWidth": 59,
-      "origHeight": 49,
-      "width": 76,
-      "height": 63,
-      "sha256": "419003704d595ddc6ac62256c590c775432962e18ca58104f871864ac158720e"
+      "source": "warehouse_tree_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "14fdea631589dee7175d92e856e1c3641c7c248fb9e8ef679b7baa324e71f8bf"
     },
     "quay-tra-hoa-hong.png": {
       "source": "pc_backup_scaled_1.28x_lanczos",
@@ -809,10 +875,12 @@
       "sha256": "17d29a810447d2b51e9df9a561fbb90fabd12fe18dc46780aa133f852997cb51"
     },
     "tinh-dau-chanh.png": {
-      "source": "klickr_templates_720",
-      "width": 52,
-      "height": 51,
-      "sha256": "fc17c9f639a226e2ef3cbf8ab945a4e5ad6233f5efab88b255731dc0d2a531b8"
+      "source": "warehouse_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "6672732fc4911a692c5d3351682160869a17a492e469d40b7ad43630479d68ac"
     },
     "tinh-dau-dua.png": {
       "source": "klickr_templates_720",
@@ -821,10 +889,12 @@
       "sha256": "7d93ceb2b44f7fda58861ebf8158d3dc29fe351431957fc9af581c2d77a4d51c"
     },
     "tinh-dau-hoa-hong.png": {
-      "source": "klickr_templates_720",
-      "width": 87,
-      "height": 77,
-      "sha256": "54bbd9b12cba98c44613b0440a9bf4122e53ce17dbfe878a76c8a403231bd1db"
+      "source": "warehouse_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "fd17f2058f86a021e59a7288ceba6171c8e6e7c00beec3316a965dca98b209eb"
     },
     "tinh-dau-oai-huong.png": {
       "source": "pc_backup_scaled_1.28x_lanczos",
@@ -853,10 +923,12 @@
       "sha256": "415fb7a5408651ba1e1554192771852c86e6ccc89e16422ce60cd85e2d2d40ae"
     },
     "vai-tim.png": {
-      "source": "klickr_templates_720",
-      "width": 91,
-      "height": 77,
-      "sha256": "f61eac9bf1c68afeb35390a4877925cdd02570445d824f263627e3e1339effea"
+      "source": "warehouse_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "60507a419ff64b8a94af1ce08159d5cbd3aa3f619d39ab4937c16d2acbb779f9"
     },
     "vai-vang.png": {
       "source": "klickr_templates_720",
@@ -913,6 +985,487 @@
       "width": 68,
       "height": 68,
       "sha256": "1c28a8491795d9e77970dc884052c53fe68c8b68275f7fa43b5a456429b88502"
+    },
+    "ngoc-cau-vong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "63c4d41adfd6f5b980a7f5dccab55ce4f64ba65819fab4efa65615ad33187098"
+    },
+    "ngoc-vang.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "651212bab1b13c4223eec1d1e41c2908316db6a6e5a25b4c558be67ee74692a9"
+    },
+    "vai-xanh-bien.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "d04b22c84503d4d09f9694590b1652c1ed7d5b23dbf15ef172f3947e8fefd16b"
+    },
+    "tui-huong-chanh.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "9555e5c9969ef4c7dfb1c67039bcfea3c7bcffb0f91ecfd9a2bfa660562f62b8"
+    },
+    "tinh-dau-sen.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "dff32d49c398c2b8c38644cd97cd131704692f16d233efc06e65568cf51836da"
+    },
+    "tra-da.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "b379c1c93f23d7f0ff24a01666dd9b4ce929ff8f8d7a34577fd2d46b05c38c11"
+    },
+    "bo-sen.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "7b1084eee0153294b876a3bd17101b736dd7b32bc5fe453935523e18d99cdb12"
+    },
+    "tinh-dau-viet-quat.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "6cd3b4c332fcd57590ae48e74a7c02f4df88364e78032877f9e209f8444b7bd7"
+    },
+    "tinh-dau-dau.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "cadfb8c47b1ad3f0c7d44d55a0089c415bc8acdcf6edeacc281df4b758a98fa1"
+    },
+    "tra-trai-cay.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "8f9323b1d1812be47ce60ad12eb8e388ad48c02c5b64f15a6c8794bb293a433b"
+    },
+    "nho-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "b5c7ccdf5603cff6cd2bc47a92fb038004d78fbbd7d0446ccae4c224731d50bd"
+    },
+    "ngoc-xanh-bien.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "31c5eed1c215270e1b0dab9bc835ccf8a7c431e6c528e80025d3ac75cd079535"
+    },
+    "vai-den.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "f650d3c072885d27fca41280e661e0b4dca2eaae6c6db4f9fa235f69d7f6eb74"
+    },
+    "dam-bach-tuyet.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "83b677b1c74dc3ed3ea1beec36aa96b3fdcd22f875e19a113940602397e8bef7"
+    },
+    "nuoc-viet-quat.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "95f5aea7f40c51aa795011c54126635a631188f6d1fb0d31415a016cd7d5766c"
+    },
+    "tra-sen.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "3e426cff515167b2454e76882a509f7f387fec6f34722dca328bda6c010b9722"
+    },
+    "nuoc-hoa-huong-chanh.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "338aee347291fe81f16de3c6e15cd755479d4b3628135701defb8749e89e46da"
+    },
+    "bo-hong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "a8e639926e0cf7076b774e24875a85e84f7f7fe4f6c67c189cc2215afe95e79f"
+    },
+    "ao-choang-xanh.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "7c35f95a2ed76206ffb34b36e6cf0f280b6494f16595851ec1535ef53372b80a"
+    },
+    "ngoc-tim.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "1c9127d6d61c090e096e6f982814eb31a4d25860b6f6e364f14e8af21de70472"
+    },
+    "tui-huong-tao.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "a0285223d755f1348627ad147ebd3c1da9925e8462ecd8e83a4ada08c7a905a8"
+    },
+    "tra-viet-quat.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "9082f83c0143b47db34fc513b0b97dd6b01d74dc7795f55810605a45c94806f3"
+    },
+    "tinh-dau-tao.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "0a77e6c5bb70caed7d9771268e0fa071ab88d5171c924dd681421f13f8fad3d9"
+    },
+    "tra-tao.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "0ab41a3bcea7740310bea08e6a3158c0abfec15e2de153c6f7ce16f70f1ada9f"
+    },
+    "nuoc-hoa-oai-huong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "7bae675e099392f233c4cc44d85f49c60a429848f6eab23c78cd6daaa65a6960"
+    },
+    "huong-duong-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "5906a7fb9c4d8d1ab0df6ec948192635699a55350903c337644205df8de6f027"
+    },
+    "nuoc-hoa-huong-dau.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "8e8dd5ea5808d1489800f67a782117daf9adf8eaf7213ca254ac6e5780324b93"
+    },
+    "ngoc-xanh-la.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "443b5863151c0cc34688e8d7826f82c75b8134b8c9184f15a7e0f3ea53888411"
+    },
+    "duas-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "192634c4bdd13628c8178205ac69162f6bcdc67181fb469cc1b58fc72495f434"
+    },
+    "bo-cuc.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "2fb231a9c7be85f0502dbce2918b19eb2b2609093024651ad43df13f779661bf"
+    },
+    "sen-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "c194dfb8ce9277ae18da24f90584959c5282415e1198dd0f140606f5673b9035"
+    },
+    "nuoc-dau.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "dc8c1449aa2168f44b13573076d25078690cc5398eb7edceaa73bcbf93a44b25"
+    },
+    "nuoc-hoa-huong-sen.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "8343da3ee89a2be4bc8628deb5d1e3837fda875f574604ba4f704527fec6f3a5"
+    },
+    "nuoc-hoa-viet-quat.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "2c86fb5051f6f44055f43c65ac1e8e981a0e2469664a8d0eb76d4c1a73227702"
+    },
+    "viet-quat-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "2f81c9bc121c74d7880e8aa9a60c7e9a24093caf5768366f91a3d57c7c537f53"
+    },
+    "nuoc-duas.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "64332b0580905511413e58f14efa1db9f6558fcb64498bed638bae0c90cb9bc6"
+    },
+    "tra-hoa-cuc.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "53d443c00044b2386480855562368039455f50cc586ee60e14ad37e8ccc7395f"
+    },
+    "bo-huong-duong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "aafc987b6202ea5fb22ec004a89aa0471017760ef72a123324f51f08209f9909"
+    },
+    "non-ba-tuoc.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "6d60faa6f84408cf98f4f0e5bcbb531d85c536e7ccec391377aa311c6a87093a"
+    },
+    "giay-di-hia.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "d685938413af9a69775433d30160256d0571f137bdfa2118924490473669b7a8"
+    },
+    "dom-dom.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "d31d9cdf4e9dbf5de2383409484ada5f1357b67af4429872178bbda7190d3ed3"
+    },
+    "nuoc-nho.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "f2d2deb70a183f8e4c622c01555e1c9c7c26062e62dffa8ee1bfd26c2b5dd8a3"
+    },
+    "cuc-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "b7ce41a56e65795b3a3f02e0248e2df0283b5291dfa7d2bd5c5242eca5e6fe35"
+    },
+    "tui-hoa-hong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "d9b720183b4e71058d97f01f804e6efc128b699494c10c6e5928046c710fc684"
+    },
+    "ngoc-cam.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "35c520d51d62b8807fd5475a4de8fb9a8ee22a07c08e1d5067f6ec0ca25d6ee1"
+    },
+    "bo-rua.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "5dee5988052ae6834e59769b97b3e65c17f822ebd4b253b5fa734b2f52b40dee"
+    },
+    "tra-chanh.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "39f2d30f76fc551f2d1d81f3dac8dd547eb7cd7bcf450ec253513f7ced0cde53"
+    },
+    "khan-do.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "047df54dcc5a6776af38733200578ed2c5be037a8286bc83e2ff2ac1b5b405b1"
+    },
+    "xoai-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "8a1e4d7360e0150644849961ff9effc9c51bbdcbc1ce39be1000a192638c4160"
+    },
+    "sinh-to-xoai.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "1278e76bded3dbceed91f47877e8accc173db5365902f36f569540671658c6ab"
+    },
+    "tra-nho.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "7a8587c4c109a81c20c3ba91be66a48777136be8e14f6a849e19de63437260b6"
+    },
+    "lai-say.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "5dce0b427424d738ee4e8c53113f9d428aae0bb64d4b3caa13c071d8bab04c22"
+    },
+    "vai-trang.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "82e02f9524921ebfb413896c537bfebf303d5ccc32e3b9c4566d2a3a1ff9f2d2"
+    },
+    "bo-oai-huong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "12c1f17bfd8b3db82cd52240876ae33c786ab2d126a6c1cc1b6c6ef1fa680128"
+    },
+    "vai-hong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "03d342d637524a11fe325bb27f7250ce1a8aab815c5973246380faf044005bbd"
+    },
+    "tui-viet-quat.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "4e2a6c1fcb5d0c90de6dd0e27c5ce1a79bcc4694b029122f9d7cad917900cc7f"
+    },
+    "tham-bay.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "db6f6f97e12f0dfd478a2696806e82af53e61a483f8250d359d47044a1e4e620"
+    },
+    "tui-huong-sen.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "43cfaa3ef1943be432c4f109f1396841eee4d00373a28c663b5f1efa70bb48fe"
+    },
+    "no-hong.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "a88c2dd6a6cda72263ea784956210c44d525f2822640ecd511eddebf5619bbd8"
+    },
+    "bo-lai.png": {
+      "source": "warehouse_goods_1000x1000_crop_1.28x_lanczos",
+      "origWidth": 52,
+      "origHeight": 45,
+      "width": 67,
+      "height": 58,
+      "sha256": "2cde2b6e7392245d97b9a6c3f7b487a168495f80699b4888fbf3c1ed3e1d7011"
     }
-  }
+  },
+  "updatedAt": "2026-12-29T17:59:57.492Z"
 }

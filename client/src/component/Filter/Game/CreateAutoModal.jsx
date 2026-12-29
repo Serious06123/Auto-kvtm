@@ -8,6 +8,21 @@ const { TextArea } = Input
 const { Option } = Select
 const { Text } = Typography
 
+const normalizeSearchText = (val) => String(val ?? '').toLowerCase().replace(/[-\s_]/g, '')
+const filterOptionSmart = (input, option) => {
+  const q = normalizeSearchText(input)
+  if (!q) return true
+  const raw = String(input ?? '').toLowerCase()
+  const val = String(option?.value ?? '')
+  const label = String(option?.children ?? '')
+  return (
+    val.toLowerCase().includes(raw) ||
+    label.toLowerCase().includes(raw) ||
+    normalizeSearchText(val).includes(q) ||
+    normalizeSearchText(label).includes(q)
+  )
+}
+
 const slugify = (str) => {
   if (!str) return ''
   return str
@@ -185,10 +200,10 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
               <Select
                 allowClear
                 showSearch
-                placeholder="Để trống = dùng ô số"
+                placeholder="Tìm vật phẩm (trống = ô số)"
                 value={funcParams.itemKey || undefined}
                 onChange={(v) => setFuncParams({ ...funcParams, itemKey: v || '' })}
-                optionFilterProp="children"
+                filterOption={filterOptionSmart}
               >
                 {recipeOptions.map(k => <Option key={k} value={k}>{k}</Option>)}
               </Select>
@@ -237,7 +252,13 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item label="Tree Key">
-                <Select value={funcParams.treeKey} onChange={(v) => setFuncParams({ ...funcParams, treeKey: v })}>
+                <Select
+                  showSearch
+                  placeholder="Tìm cây..."
+                  value={funcParams.treeKey}
+                  onChange={(v) => setFuncParams({ ...funcParams, treeKey: v })}
+                  filterOption={filterOptionSmart}
+                >
                   {Object.keys(metadata.consts.TreeKeys || {}).map(k => <Option key={k} value={k}>{k}</Option>)}
                 </Select>
               </Form.Item>
@@ -290,7 +311,13 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
           </Col>
           <Col span={8}>
             <Form.Item label={productLabel}>
-              <Select value={funcParams.itemKey} onChange={(v) => setFuncParams({ ...funcParams, itemKey: v })}>
+              <Select
+                showSearch
+                placeholder="Tìm vật phẩm..."
+                value={funcParams.itemKey}
+                onChange={(v) => setFuncParams({ ...funcParams, itemKey: v })}
+                filterOption={filterOptionSmart}
+              >
                 {Object.keys(productOptions).map(k => <Option key={k} value={k}>{k}</Option>)}
               </Select>
             </Form.Item>
@@ -365,7 +392,14 @@ const CreateAutoModal = ({ open, onClose, selectedGame, editingAuto, categories 
               <Row key={idx} gutter={8} style={{ marginBottom: 8 }} align="middle">
                 <Col span={2}><Text strong style={{ color: '#999' }}>#{idx + 1}</Text></Col>
                 <Col span={11}>
-                  <Select value={it.bugKey} onChange={v => updateBug(idx, 'bugKey', v)} style={{ width: '100%' }}>
+                  <Select
+                    showSearch
+                    placeholder="Tìm loại bọ..."
+                    value={it.bugKey}
+                    onChange={v => updateBug(idx, 'bugKey', v)}
+                    style={{ width: '100%' }}
+                    filterOption={filterOptionSmart}
+                  >
                     {Object.keys(metadata.consts?.BugKeys || {}).map(k => <Option key={k} value={k}>{k}</Option>)}
                   </Select>
                 </Col>
