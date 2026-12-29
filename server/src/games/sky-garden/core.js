@@ -744,14 +744,17 @@ const findbugonfloor = async (driver, BugKeys) => {
     await goMyHouse(driver)
 }
 
+const TREE_MIN_MATCH_RATE = 0.85
+
 const findTreeOnScreen = async (driver, treeKey, isFindNext = true) => {
     const anchors = _getAnchors(driver)
-    let slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong)
+    const treeMatchRate = Math.max(Number(P('image.defaultMatchRate')) || 0.8, TREE_MIN_MATCH_RATE)
+    let slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong, treeMatchRate)
     let retryCount = 0
     while (!slotItem && retryCount++ < 5) {
         await _tapAnchor(driver, isFindNext ? anchors.seedNextArrow : anchors.seedPrevArrow)
         await driver.sleep(0.2, { compensate: false })
-        slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong)
+        slotItem = await driver.getCoordinateItemOnScreen(_getItemPath(treeKey), SlotPositions.caytrong, treeMatchRate)
     }
     return slotItem
 }

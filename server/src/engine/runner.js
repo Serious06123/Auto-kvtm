@@ -275,11 +275,12 @@ class Runner {
 
         let watchdogTimer = null;
         let completedIterations = 0;
+        let frequency = 1;
         let finalStatus = 'finished';
 
         try {
             const { params } = initialEntry;
-            const { frequency = 1 } = params.gameOptions || {};
+            frequency = Number(params.gameOptions?.frequency) || 1;
             const autoLabel = Array.isArray(params.playlist) && params.playlist.length > 0
                 ? `Playlist (${params.playlist.length} bước)`
                 : (params.gameOptions?.runAuto || '');
